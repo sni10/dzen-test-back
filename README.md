@@ -39,6 +39,7 @@ Celery + RabbitMQ, Elasticsearch, JWT, Caddy, Docker.
 | Схема БД (MySQL) | [db/schema.sql](db/schema.sql), модель MySQL Workbench — [db/schema.mwb](db/schema.mwb) |
 | Состояние сервиса | https://comments.185-233-44-60.sslip.io/api/health/ |
 | Нагрузочный тест | [loadtest/README.md](loadtest/README.md) |
+| Нагрузочный тест прода | [LOADTEST_PROD.md](LOADTEST_PROD.md) |
 
 ### Примеры запросов
 
@@ -127,7 +128,7 @@ Elasticsearch. Новые и отмодерированные комментар
 на новом сервере или после изменения маппинга: `docker compose exec app python manage.py reindex`.
 
 **Нагрузочный тест** на миллионе комментариев (`manage.py seed`, Locust) — как запустить и результаты:
-[loadtest/README.md](loadtest/README.md).
+[loadtest/README.md](loadtest/README.md). На проде, до и после кеша ленты: [LOADTEST_PROD.md](LOADTEST_PROD.md).
 
 MySQL доступен на `127.0.0.1:3307` (пользователь и пароль из `.env`).
 
