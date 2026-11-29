@@ -18,9 +18,14 @@ ALLOWED_HOSTS = ENV.django.allowed_hosts
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = not DEBUG
 
-# Tests create many users: a fast hasher instead of the deliberately slow PBKDF2 (never used outside tests)
+# Feed and thread answers shared by visitors who are not signed in (config/graphql.py), seconds; 0 = off
+GRAPHQL_SHARED_CACHE_SECONDS = 10
+
+# Tests create many users: a fast hasher instead of the deliberately slow PBKDF2 (never used outside tests).
+# The shared answer cache is off: tests check fresh answers right after changes (the cache has its own tests)
 if 'test' in sys.argv[1:2]:
     PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']
+    GRAPHQL_SHARED_CACHE_SECONDS = 0
 
 # CI sets TEST_REPORTS_DIR: tests also write a JUnit report there (unittest-xml-reporting, a dev dependency)
 if os.environ.get('TEST_REPORTS_DIR'):

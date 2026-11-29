@@ -1,11 +1,17 @@
-"""The GraphQL endpoint: schema, limits against expensive queries, per-request context."""
+"""The GraphQL endpoint: schema, limits against expensive queries, per-request context, shared answer cache."""
+import hashlib
+import json
 from dataclasses import dataclass
 
 import strawberry
 from asgiref.sync import sync_to_async
 from cross_web import HTTPException  # what Strawberry turns into an HTTP error response
+from django.conf import settings
+from django.core.cache import cache
+from django.db.models.signals import post_delete, post_save
+from django.dispatch import receiver
 from django.http import HttpRequest, HttpResponse
-from graphql import GraphQLError
+from graphql import FieldNode, GraphQLError, OperationDefinitionNode, OperationType, parse
 from strawberry.django.views import AsyncGraphQLView
 from strawberry.extensions import MaxAliasesLimiter, MaxTokensLimiter, QueryDepthLimiter
 
@@ -15,6 +21,7 @@ from accounts.tokens import user_from_request
 from comments.graphql.loaders import CommentLoaders
 from comments.graphql.queries import CommentQuery
 from comments.graphql.reactions import ReactionMutation, ReactionQuery
+from comments.models import Attachment, Comment
 from comments.viewer import Viewer
 from moderation.graphql import ModerationMutation, ModerationQuery
 
@@ -66,7 +73,65 @@ schema = Schema(
 )
 
 
+# Shared answers. The feed and a thread look the same to every viewer who is not signed in and has no own
+# shadow-banned comments: votes, bookmarks and isMine exist only for accounts. That is almost every visitor, and
+# these two queries are most of the traffic, so their answers are shared from the cache for a few seconds
+# (settings.GRAPHQL_SHARED_CACHE_SECONDS). A new, changed or deleted comment or attachment drops them at once.
+# ponytail: votes and bulk moderation (queryset.update, no signals) show after the TTL only; bump the version there
+# too if seconds of lag ever matter.
+SHARED_ROOT_FIELDS = frozenset({'comments', 'comment'})
+SHARED_VERSION_KEY = 'graphql:shared:version'
+
+
+def shared_query_key(body: bytes) -> str | None:
+    """Cache key of a request that only reads the feed or a thread; None for anything else (mutations included)."""
+    try:
+        data = json.loads(body)
+        document = parse(data['query'])
+    except (ValueError, KeyError, TypeError, GraphQLError):
+        return None
+    if len(document.definitions) != 1:  # several operations or fragments: not worth parsing further
+        return None
+    operation = document.definitions[0]
+    if not isinstance(operation, OperationDefinitionNode) or operation.operation != OperationType.QUERY:
+        return None
+    if not all(isinstance(field, FieldNode) and field.name.value in SHARED_ROOT_FIELDS
+               for field in operation.selection_set.selections):
+        return None
+    raw = json.dumps([data['query'], data.get('variables') or {}], sort_keys=True)
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+async def sees_own_hidden(request: HttpRequest) -> bool:
+    """A guest with own shadow-banned comments sees them in the feed: their answer is not the shared one."""
+    guest_key = getattr(request, 'guest_key', None)
+    return guest_key is not None and await Comment.objects.filter(guest_key=guest_key, is_shadowed=True).aexists()
+
+
+@receiver([post_save, post_delete], sender=Comment, dispatch_uid='graphql-shared-comment')
+@receiver([post_save, post_delete], sender=Attachment, dispatch_uid='graphql-shared-attachment')
+def drop_shared_answers(**kwargs):
+    try:
+        cache.incr(SHARED_VERSION_KEY)
+    except ValueError:  # no version yet (or evicted)
+        cache.set(SHARED_VERSION_KEY, 1, None)
+
+
 class GraphQLView(AsyncGraphQLView):
+    async def dispatch(self, request: HttpRequest, *args, **kwargs):
+        ttl = settings.GRAPHQL_SHARED_CACHE_SECONDS
+        key = (ttl and request.method == 'POST' and 'HTTP_AUTHORIZATION' not in request.META
+               and shared_query_key(request.body))
+        if not key or await sees_own_hidden(request):
+            return await super().dispatch(request, *args, **kwargs)
+        cache_key = f'graphql:shared:{await cache.aget(SHARED_VERSION_KEY, 0)}:{key}'
+        if (hit := await cache.aget(cache_key)) is not None:
+            return HttpResponse(hit, content_type='application/json')
+        response = await super().dispatch(request, *args, **kwargs)
+        if response.status_code == 200 and b'"errors"' not in response.content:
+            await cache.aset(cache_key, response.content, ttl)
+        return response
+
     def decode_json(self, data):
         # A body that is not UTF-8 (a Windows console sending cp1251) is the client's error: 400, not 500
         try:

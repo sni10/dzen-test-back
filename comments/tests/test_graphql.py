@@ -1,8 +1,9 @@
 import uuid
 from datetime import timedelta
 
+from django.core.cache import cache
 from django.db import connection
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -10,7 +11,7 @@ from django.utils import timezone
 from comments.models import Comment
 from common.guest import COOKIE_NAME
 from common.management.commands.export_graphql_schema import SCHEMA_FILE
-from config.graphql import schema
+from config.graphql import schema, shared_query_key
 
 from .factories import make_comment
 
@@ -238,3 +239,39 @@ class CsrfTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {'data': {'comments': {'totalCount': 0}}})
+
+
+@override_settings(GRAPHQL_SHARED_CACHE_SECONDS=10)
+class SharedAnswerCacheTests(GraphQLTestCase):
+    """Feed answers are shared by visitors who are not signed in; changes to comments drop them."""
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.comment = make_comment(text='first')
+
+    def texts(self, **kwargs):
+        return [item['text'] for item in self.data(FEED, {'page': 1, 'sort': 'CREATED_AT_DESC'}, **kwargs)
+                ['comments']['items']]
+
+    def test_the_same_question_is_answered_from_the_cache(self):
+        self.assertEqual(self.texts(), ['first'])
+        Comment.objects.filter(pk=self.comment.pk).update(text='changed')  # no signal: the cache cannot know
+        self.assertEqual(self.texts(), ['first'])
+
+    def test_a_new_comment_drops_the_shared_answers(self):
+        self.texts()
+        make_comment(text='second')
+        self.assertEqual(self.texts(), ['second', 'first'])
+
+    def test_a_guest_with_own_hidden_comments_gets_a_fresh_answer(self):
+        guest = uuid.uuid4()
+        self.texts()  # the shared answer, without the hidden comment
+        Comment.objects.bulk_create([Comment(user_name='Guest', email='g@example.com', text='hidden',
+                                             guest_key=guest, is_shadowed=True)])  # no signal
+        self.assertEqual(self.texts(guest_key=guest), ['hidden', 'first'])
+
+    def test_mutations_are_never_cached(self):
+        self.assertIsNone(shared_query_key(b'{"query": "mutation { logout }"}'))
+        self.assertIsNone(shared_query_key(b'{"query": "query { stats { comments } }"}'))
+        self.assertIsNotNone(shared_query_key(b'{"query": "query { comments { totalCount } }"}'))
