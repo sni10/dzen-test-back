@@ -1,6 +1,10 @@
-# Production stack on the VPS (1 vCPU, 4 GB): images built by GitHub Actions, nothing is built here.
+# Production stack on the VPS: images built by GitHub Actions, nothing is built here.
 # Deployed by deploy/deploy.sh, which sets BACK_TAG / FRONT_TAG (commit SHAs) in the server's .env.
 # Secrets and the site address live in that .env (see .env.production.example).
+#
+# No Caddy here: the server also runs the gallery (/srv/artai), whose Caddy owns ports 80/443. It imports
+# deploy/caddy/comments.caddy, reaches app and front over the shared network "edge" (aliases dzen-app, dzen-front)
+# and serves the media volume (dzen_media) read-only. No service here may get a public `ports:` section.
 x-backend: &backend
   image: ghcr.io/sni10/dzen-test-back:${BACK_TAG:?set by deploy.sh}
   env_file: .env
@@ -95,6 +99,10 @@ services:
         condition: service_healthy
       elasticsearch:
         condition: service_healthy
+    networks:
+      default:
+      edge:
+        aliases: [dzen-app]
     mem_limit: 512m
 
   worker:
@@ -120,28 +128,11 @@ services:
 
   front:
     image: ghcr.io/sni10/dzen-test-front:${FRONT_TAG:?set by deploy.sh}
+    networks:
+      default:
+      edge:
+        aliases: [dzen-front]
     mem_limit: 64m
-    restart: unless-stopped
-
-  caddy:
-    image: caddy:2.10-alpine
-    environment:
-      SITE_ADDRESS: ${SITE_ADDRESS:?e.g. comments.1-2-3-4.sslip.io}
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"  # HTTP/3
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - media:/srv/media:ro
-      - caddy_data:/data  # certificates: keep them, Let's Encrypt limits re-issuing
-      - caddy_config:/config
-    depends_on:
-      app:
-        condition: service_healthy
-      front:
-        condition: service_started
-    mem_limit: 128m
     restart: unless-stopped
 
 volumes:
@@ -149,5 +140,8 @@ volumes:
   rabbitmqdata:
   esdata:
   media:
-  caddy_data:
-  caddy_config:
+    name: dzen_media  # fixed name: the gallery's Caddy mounts it
+
+networks:
+  edge:
+    external: true  # docker network create edge (shared with the gallery and renews stacks)
