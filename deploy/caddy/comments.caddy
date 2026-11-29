@@ -1,0 +1,28 @@
+# Comments. Not a Caddyfile of its own: the gallery's Caddy (/srv/artai, ports 80/443) imports it from
+# /etc/caddy/sites/dzen/ (bind mount of /srv/dzen/caddy). Upstreams on the shared network "edge": dzen-app (ASGI:
+# API, GraphQL, WebSocket, admin), dzen-front (SPA). Attachments: volume dzen_media at /srv/dzen-media.
+# Local development still uses docker/caddy/Caddyfile.
+comments.185-233-44-60.sslip.io {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+
+	# Attachments straight from the shared volume (Django serves no media when DEBUG is off)
+	handle_path /media/* {
+		root * /srv/dzen-media
+		file_server
+	}
+
+	@backend path /api/* /graphql /graphql/* /ws/* /admin /admin/* /static/*
+	handle @backend {
+		reverse_proxy dzen-app:8000
+	}
+
+	handle {
+		reverse_proxy dzen-front:8080
+	}
+}
