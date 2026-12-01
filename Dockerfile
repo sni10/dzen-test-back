@@ -44,6 +44,5 @@ HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=5 \
 ENTRYPOINT ["sh", "./docker/entrypoint.sh"]
 # Keep-alive longer than Caddy's (2 min): otherwise uvicorn closes an idle connection (after 5 s by default)
 # just as Caddy reuses it, and that request gets a 502 "connection reset by peer" (seen in the load test)
-# --limit-concurrency: past 70 requests and sockets per worker (140 in all, under MySQL's 151 connections) answer
-# 503 at once instead of queueing until the database refuses connections
-CMD ["uvicorn", "config.asgi:application", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--timeout-keep-alive", "130", "--limit-concurrency", "70", "--proxy-headers", "--forwarded-allow-ips", "*"]
+# No --limit-concurrency: it counts open WebSockets too (one per open tab). HTTP requests are capped in config/asgi.py
+CMD ["uvicorn", "config.asgi:application", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--timeout-keep-alive", "130", "--proxy-headers", "--forwarded-allow-ips", "*"]
