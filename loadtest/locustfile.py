@@ -7,9 +7,11 @@ Posting needs the CAPTCHA answer: like a real client cannot, the test reads it f
 """
 import os
 import random
+import time
 
 import redis
 from locust import HttpUser, between, events, task
+from websockets.sync.client import connect as ws_connect
 
 REPLIES_PAGE = 10
 SORTS = ['CREATED_AT_DESC', 'CREATED_AT_ASC', 'USER_NAME_ASC', 'USER_NAME_DESC', 'EMAIL_ASC', 'EMAIL_DESC']
@@ -66,6 +68,21 @@ class Visitor(HttpUser):
         self.client.headers['User-Agent'] = USER_AGENT
         # Comments this visitor has seen: per visitor, as visibility is (a shadow-banned author sees own posts)
         self.seen_ids: list[str] = []
+        self.socket = None
+        # An open tab holds the live socket for as long as it is open, as the SPA does
+        url = self.host.replace('http', 'ws', 1) + '/ws/comments/'
+        started = time.perf_counter()
+        try:
+            self.socket = ws_connect(url, origin=self.host, user_agent_header=USER_AGENT, open_timeout=15)
+            error = None
+        except Exception as exc:  # noqa: BLE001 — reported to Locust as a failure
+            error = exc
+        events.request.fire(request_type='WS', name='live socket', response_time=(time.perf_counter() - started) * 1000,
+                            response_length=0, exception=error, context={})
+
+    def on_stop(self):
+        if self.socket:
+            self.socket.close()
 
     def gql(self, name, query, variables=None):
         with self.client.post('/graphql', json={'query': query, 'variables': variables or {}}, name=name,
