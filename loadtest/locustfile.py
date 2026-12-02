@@ -7,9 +7,11 @@ Posting needs the CAPTCHA answer: like a real client cannot, the test reads it f
 """
 import os
 import random
+import time
 
 import redis
-from locust import HttpUser, between, events, task
+from locust import HttpUser, between, constant_throughput, events, task
+from websockets.sync.client import connect as ws_connect
 
 REPLIES_PAGE = 10
 SORTS = ['CREATED_AT_DESC', 'CREATED_AT_ASC', 'USER_NAME_ASC', 'USER_NAME_DESC', 'EMAIL_ASC', 'EMAIL_DESC']
@@ -57,15 +59,35 @@ def check_redis(**kwargs):
     captchas.ping()
 
 
-class Visitor(HttpUser):
-    """Mostly reads: the feed (first pages most), threads, search; sometimes posts."""
+class Tab(HttpUser):
+    """An open SPA tab: its own IP and the live socket."""
 
-    wait_time = between(1, 4)
+    abstract = True
 
     def on_start(self):
         self.client.headers['User-Agent'] = USER_AGENT
+        # Every visitor has its own IP, so rate limits apply per visitor, as in production. Only a proxy that trusts
+        # the test machine passes it on (the local Caddy); the production Caddy replaces it with the real address.
+        self.ip = f'10.{random.randint(0, 255)}.{random.randint(0, 255)}.{random.randint(1, 254)}'
+        self.client.headers['X-Forwarded-For'] = self.ip
         # Comments this visitor has seen: per visitor, as visibility is (a shadow-banned author sees own posts)
         self.seen_ids: list[str] = []
+        self.socket = None
+        # An open tab holds the live socket for as long as it is open, as the SPA does
+        url = self.host.replace('http', 'ws', 1) + '/ws/comments/'
+        started = time.perf_counter()
+        try:
+            self.socket = ws_connect(url, origin=self.host, user_agent_header=USER_AGENT, open_timeout=15,
+                                     additional_headers={'X-Forwarded-For': self.ip})
+            error = None
+        except Exception as exc:  # noqa: BLE001 — reported to Locust as a failure
+            error = exc
+        events.request.fire(request_type='WS', name='live socket', response_time=(time.perf_counter() - started) * 1000,
+                            response_length=0, exception=error, context={})
+
+    def on_stop(self):
+        if self.socket:
+            self.socket.close()
 
     def gql(self, name, query, variables=None):
         with self.client.post('/graphql', json={'query': query, 'variables': variables or {}}, name=name,
@@ -74,6 +96,20 @@ class Visitor(HttpUser):
             if body.get('errors'):
                 response.failure(body['errors'][0]['message'])
             return body.get('data')
+
+    def read_feed(self, page, sort, name):
+        global page_count
+        data = self.gql(name, FEED, {'page': page, 'sort': sort, 'first': REPLIES_PAGE})
+        if data:
+            page_count = data['comments']['pageCount']
+            self.seen_ids.extend(item['id'] for item in data['comments']['items'][:5])
+            del self.seen_ids[:-100]
+
+
+class Visitor(Tab):
+    """Reads: the feed (first pages most), threads, search, stats."""
+
+    wait_time = between(1, 4)
 
     @task(10)
     def feed_first_page(self):
@@ -88,14 +124,6 @@ class Visitor(HttpUser):
     def feed_deep_page(self):
         self.read_feed(random.randint(1, page_count), random.choice(SORTS), 'feed: random deep page')
 
-    def read_feed(self, page, sort, name):
-        global page_count
-        data = self.gql(name, FEED, {'page': page, 'sort': sort, 'first': REPLIES_PAGE})
-        if data:
-            page_count = data['comments']['pageCount']
-            self.seen_ids.extend(item['id'] for item in data['comments']['items'][:5])
-            del self.seen_ids[:-100]
-
     @task(5)
     def thread(self):
         if self.seen_ids:
@@ -109,9 +137,25 @@ class Visitor(HttpUser):
     def search(self):
         self.gql('search', SEARCH, {'q': random.choice(WORDS)})
 
-    @task(1)
+
+
+class Writer(Tab):
+    """Posts at a fixed pace, whatever the response times: WRITERS of them, each 9 comments a minute (the production
+    limit is 10 per IP). 1 000 000 comments a day = ~12 a second = 80 writers; a peak of ~30 a second = 200."""
+
+    fixed_count = int(os.environ.get('WRITERS', 80))
+    wait_time = constant_throughput(0.15)
+
+    def on_start(self):
+        super().on_start()
+        self.read_feed(1, 'CREATED_AT_DESC', 'feed: first page')  # comments to reply to
+
+    @task
     def post(self):
-        key = self.client.get('/api/captcha/', name='captcha').json()['key']
+        captcha = self.client.get('/api/captcha/', name='captcha')
+        if not captcha.ok:
+            return
+        key = captcha.json()['key']
         answer = captchas.get(f'captcha:{key}')
         reply_to = random.choice(self.seen_ids) if self.seen_ids and random.random() < 0.6 else None
         with self.client.post('/api/comments/', name='post comment' + (' (reply)' if reply_to else ''), json={

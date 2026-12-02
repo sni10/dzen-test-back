@@ -1,4 +1,5 @@
 """The GraphQL endpoint: schema, limits against expensive queries, per-request context, shared answer cache."""
+import asyncio
 import hashlib
 import json
 from dataclasses import dataclass
@@ -110,7 +111,11 @@ async def sees_own_hidden(request: HttpRequest) -> bool:
 
 @receiver([post_save, post_delete], sender=Comment, dispatch_uid='graphql-shared-comment')
 @receiver([post_save, post_delete], sender=Attachment, dispatch_uid='graphql-shared-attachment')
-def drop_shared_answers(**kwargs):
+def drop_shared_answers(sender, instance, **kwargs):
+    # A shadowed comment is in no shared answer (shadowing itself is a queryset.update, no signal here): a banned
+    # spammer posting every second must not empty the cache for everyone
+    if sender is Comment and instance.is_shadowed:
+        return
     try:
         cache.incr(SHARED_VERSION_KEY)
     except ValueError:  # no version yet (or evicted)
@@ -118,6 +123,10 @@ def drop_shared_answers(**kwargs):
 
 
 class GraphQLView(AsyncGraphQLView):
+    # Shared answers being computed in this process: the same question asked meanwhile waits for that answer instead
+    # of computing it again. A new comment changes the key (the version), so nobody gets an answer older than it.
+    computing: dict[str, asyncio.Future] = {}
+
     async def dispatch(self, request: HttpRequest, *args, **kwargs):
         ttl = settings.GRAPHQL_SHARED_CACHE_SECONDS
         key = (ttl and request.method == 'POST' and 'HTTP_AUTHORIZATION' not in request.META
@@ -127,10 +136,22 @@ class GraphQLView(AsyncGraphQLView):
         cache_key = f'graphql:shared:{await cache.aget(SHARED_VERSION_KEY, 0)}:{key}'
         if (hit := await cache.aget(cache_key)) is not None:
             return HttpResponse(hit, content_type='application/json')
-        response = await super().dispatch(request, *args, **kwargs)
-        if response.status_code == 200 and b'"errors"' not in response.content:
-            await cache.aset(cache_key, response.content, ttl)
-        return response
+        if (computing := self.computing.get(cache_key)) is not None:
+            # shield: a waiter whose client left must not cancel the answer the others wait for
+            if (answer := await asyncio.shield(computing)) is not None:
+                return HttpResponse(answer, content_type='application/json')
+            return await super().dispatch(request, *args, **kwargs)  # that one failed: answer on its own
+        computing = self.computing[cache_key] = asyncio.get_running_loop().create_future()
+        answer = None
+        try:
+            response = await super().dispatch(request, *args, **kwargs)
+            if response.status_code == 200 and b'"errors"' not in response.content:
+                answer = response.content
+                await cache.aset(cache_key, answer, ttl)
+            return response
+        finally:
+            del self.computing[cache_key]
+            computing.set_result(answer)
 
     def decode_json(self, data):
         # A body that is not UTF-8 (a Windows console sending cp1251) is the client's error: 400, not 500

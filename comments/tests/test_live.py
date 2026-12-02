@@ -175,6 +175,28 @@ class WebSocketTests(TransactionTestCase):
 
         self.assertFalse(connected)
 
+    async def test_socket_caps_refuse_the_handshake(self):
+        from collections import Counter
+
+        from comments import consumers
+
+        with mock.patch.object(consumers, 'open_by_ip', Counter()), mock.patch.object(consumers, 'MAX_PER_IP', 2):
+            first, ok_first = await self.connect()
+            second, ok_second = await self.connect()
+            third, ok_third = await self.connect()  # the same IP, over its cap
+            self.assertEqual((ok_first, ok_second, ok_third), (True, True, False))
+
+            await first.disconnect()
+            again, ok_again = await self.connect()  # a freed slot is taken again
+            self.assertTrue(ok_again)
+
+            with mock.patch.object(consumers, 'MAX_SOCKETS', 2):  # the process is full
+                _, ok_full = await self.connect()
+            self.assertFalse(ok_full)
+            await second.disconnect()
+            await again.disconnect()
+            self.assertEqual(consumers.open_by_ip.total(), 0)
+
     async def test_messages_from_the_client_are_ignored(self):
         communicator, _ = await self.connect()
 
@@ -182,15 +204,6 @@ class WebSocketTests(TransactionTestCase):
 
         self.assertTrue(await communicator.receive_nothing(timeout=0.2))
         await communicator.disconnect()
-
-
-class ChannelLayerConfigTests(TestCase):
-    def test_redis_reads_outlast_the_blocking_receive(self):
-        """Otherwise an idle WebSocket is dropped after ~5 s (redis-py's default socket timeout)."""
-        from channels_redis.core import RedisChannelLayer
-
-        [host] = settings.CHANNEL_LAYERS['default']['CONFIG']['hosts']
-        self.assertGreater(host['socket_timeout'], RedisChannelLayer.brpop_timeout)
 
 
 class BroadcastFailureTests(TestCase):

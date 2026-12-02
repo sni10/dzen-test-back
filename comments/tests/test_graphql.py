@@ -1,9 +1,12 @@
+import asyncio
 import uuid
 from datetime import timedelta
+from unittest import mock
 
+from asgiref.sync import sync_to_async
 from django.core.cache import cache
 from django.db import connection
-from django.test import TestCase, override_settings
+from django.test import AsyncClient, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -242,6 +245,33 @@ class CsrfTests(TestCase):
 
 
 @override_settings(GRAPHQL_SHARED_CACHE_SECONDS=10)
+class SharedAnswerCoalescingTests(TestCase):
+    async def test_the_same_question_at_the_same_time_is_computed_once(self):
+        """After a new comment drops the cache, a crowd of guests asking for the first page costs one answer."""
+        await sync_to_async(cache.clear)()
+        self.addCleanup(cache.clear)
+        await sync_to_async(make_comment)(text='first')
+        executed = 0
+        execute = schema.execute
+
+        async def slow_execute(*args, **kwargs):
+            nonlocal executed
+            executed += 1
+            await asyncio.sleep(0.2)  # the crowd arrives while it is computed
+            return await execute(*args, **kwargs)
+
+        body = {'query': FEED, 'variables': {'page': 1, 'sort': 'CREATED_AT_DESC'}}
+        client = AsyncClient()
+        with mock.patch.object(schema, 'execute', slow_execute):
+            answers = await asyncio.gather(*(client.post(reverse('graphql'), body, content_type='application/json')
+                                             for _ in range(5)))
+
+        self.assertEqual(executed, 1)
+        self.assertEqual({a.status_code for a in answers}, {200})
+        self.assertEqual(len({a.content for a in answers}), 1)
+
+
+@override_settings(GRAPHQL_SHARED_CACHE_SECONDS=10)
 class SharedAnswerCacheTests(GraphQLTestCase):
     """Feed answers are shared by visitors who are not signed in; changes to comments drop them."""
 
@@ -263,6 +293,12 @@ class SharedAnswerCacheTests(GraphQLTestCase):
         self.texts()
         make_comment(text='second')
         self.assertEqual(self.texts(), ['second', 'first'])
+
+    def test_a_shadowed_comment_keeps_the_shared_answers(self):
+        self.texts()
+        Comment.objects.filter(pk=self.comment.pk).update(text='changed')  # shows only if the cache is dropped
+        make_comment(text='spam', is_shadowed=True, guest_key=uuid.uuid4())
+        self.assertEqual(self.texts(), ['first'])
 
     def test_a_guest_with_own_hidden_comments_gets_a_fresh_answer(self):
         guest = uuid.uuid4()

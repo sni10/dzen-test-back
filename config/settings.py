@@ -105,10 +105,11 @@ REDIS_URL = ENV.redis.url
 # WebSocket groups (Channels) live in Redis, so the web process and Celery workers reach every connection
 CHANNEL_LAYERS = {
     'default': {
-        'BACKEND': 'channels_redis.core.RedisChannelLayer',
-        # A consumer waits for messages with a blocking Redis read of 5 s (channels_redis brpop_timeout);
-        # redis-py 8 times socket reads out after 5 s by default, which drops idle sockets. Read longer.
-        'CONFIG': {'hosts': [{'address': ENV.redis.url, 'socket_timeout': 15}]},
+        # Pub/sub: one PUBLISH per group event, each process fans it out to its own sockets. The list-based
+        # RedisChannelLayer wrote one Redis entry per open socket (300 tabs: 300 writes per new comment).
+        # Live events are fire-and-forget either way: after a reconnect the SPA catches up with commentsSince.
+        'BACKEND': 'channels_redis.pubsub.RedisPubSubChannelLayer',
+        'CONFIG': {'hosts': [ENV.redis.url]},
     },
 }
 
