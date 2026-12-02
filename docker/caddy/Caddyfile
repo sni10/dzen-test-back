@@ -1,5 +1,13 @@
 # One origin for the SPA and the API. Locally SITE_ADDRESS is unset -> plain HTTP on :8080;
 # on the server SITE_ADDRESS=comments.<ip-with-dashes>.sslip.io -> Caddy gets a Let's Encrypt certificate itself.
+{
+	servers {
+		# Local only: trust X-Forwarded-For from the host, so the load test can give every virtual visitor its own IP
+		# (rate limits per visitor, as in production). The production Caddy (deploy/caddy) trusts no one.
+		trusted_proxies static private_ranges
+	}
+}
+
 {$SITE_ADDRESS::8080} {
 	encode zstd gzip
 

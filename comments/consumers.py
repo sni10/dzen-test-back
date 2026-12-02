@@ -20,13 +20,13 @@ def viewer_from_scope(scope) -> Viewer:
     return Viewer.of(user_from_token(token), guest_key)
 
 
-# Open sockets per process: each takes ~70 KB of the app's memory (512 MB in production), and without a cap a script
-# opening tens of thousands of them gets the app OOM-killed. Over a cap the handshake is refused (403), so the SPA's
-# reconnect backs off instead of retrying every second.
-# ponytail: per-process counts, so with 2 processes an IP gets up to 2x WS_MAX_PER_IP; a shared count in Redis if
+# Open sockets per process: each takes ~70 KB of the app's memory, and without a cap a script opening tens of
+# thousands of them gets the app OOM-killed. 500 x 4 processes = 2000 sockets, ~140 MB. Over a cap the handshake is
+# refused (403), so the SPA's reconnect backs off instead of retrying every second.
+# ponytail: per-process counts, so with 4 processes an IP gets up to 4x WS_MAX_PER_IP; a shared count in Redis if
 # that ever matters. A big NAT (an office) shares one IP: raise WS_MAX_PER_IP then.
-MAX_SOCKETS = int(os.environ.get('WS_MAX_PER_PROCESS', 1000))
-MAX_PER_IP = int(os.environ.get('WS_MAX_PER_IP', 20))
+MAX_SOCKETS = int(os.environ.get('WS_MAX_PER_PROCESS', 500))
+MAX_PER_IP = int(os.environ.get('WS_MAX_PER_IP', 10))
 open_by_ip: Counter[str] = Counter()
 
 

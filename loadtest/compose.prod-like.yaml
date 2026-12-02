@@ -1,0 +1,19 @@
+# The production server on the local compose: the whole stack shares 4 cores, memory limits as in compose.prod.yaml,
+# DEBUG off, rate limits on.
+#   docker compose -f compose.yaml -f loadtest/compose.prod-like.yaml up -d --build
+x-host: &host
+  cpuset: "0-3"
+
+services:
+  db: {<<: *host, mem_limit: 700m}
+  redis: {<<: *host, mem_limit: 128m}
+  rabbitmq: {<<: *host, mem_limit: 384m}
+  elasticsearch: {<<: *host, mem_limit: 1280m}
+  front: {<<: *host, mem_limit: 64m}
+  caddy: *host  # in production the shared Caddy of the server, outside this stack
+  worker: {<<: *host, mem_limit: 320m}
+  app:
+    <<: *host
+    mem_limit: 768m
+    environment:
+      DJANGO_DEBUG: "false"
