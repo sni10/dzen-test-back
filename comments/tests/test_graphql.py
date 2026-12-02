@@ -264,6 +264,12 @@ class SharedAnswerCacheTests(GraphQLTestCase):
         make_comment(text='second')
         self.assertEqual(self.texts(), ['second', 'first'])
 
+    def test_a_shadowed_comment_keeps_the_shared_answers(self):
+        self.texts()
+        Comment.objects.filter(pk=self.comment.pk).update(text='changed')  # shows only if the cache is dropped
+        make_comment(text='spam', is_shadowed=True, guest_key=uuid.uuid4())
+        self.assertEqual(self.texts(), ['first'])
+
     def test_a_guest_with_own_hidden_comments_gets_a_fresh_answer(self):
         guest = uuid.uuid4()
         self.texts()  # the shared answer, without the hidden comment
