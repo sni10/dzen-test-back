@@ -1,7 +1,9 @@
+import os
+from collections import Counter
+from urllib.parse import parse_qs
+
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
-
-from urllib.parse import parse_qs
 
 from accounts.tokens import user_from_token
 from common.guest import COOKIE_NAME, parse_guest_key
@@ -18,17 +20,47 @@ def viewer_from_scope(scope) -> Viewer:
     return Viewer.of(user_from_token(token), guest_key)
 
 
+# Open sockets per process: each takes ~70 KB of the app's memory (512 MB in production), and without a cap a script
+# opening tens of thousands of them gets the app OOM-killed. Over a cap the handshake is refused (403), so the SPA's
+# reconnect backs off instead of retrying every second.
+# ponytail: per-process counts, so with 2 processes an IP gets up to 2x WS_MAX_PER_IP; a shared count in Redis if
+# that ever matters. A big NAT (an office) shares one IP: raise WS_MAX_PER_IP then.
+MAX_SOCKETS = int(os.environ.get('WS_MAX_PER_PROCESS', 1000))
+MAX_PER_IP = int(os.environ.get('WS_MAX_PER_IP', 20))
+open_by_ip: Counter[str] = Counter()
+
+
 class CommentsConsumer(AsyncJsonWebsocketConsumer):
     """`/ws/comments/`: server push only. Events: comment.created, attachment.updated."""
 
+    counted_ip: str | None = None
+
     async def connect(self):
-        viewer = await database_sync_to_async(viewer_from_scope)(self.scope)
-        self.live_groups = groups_for_viewer(viewer)
-        for group in self.live_groups:
-            await self.channel_layer.group_add(group, self.channel_name)
-        await self.accept()
+        ip = (self.scope.get('client') or ('',))[0]  # the real one: uvicorn --proxy-headers, behind Caddy
+        if open_by_ip.total() >= MAX_SOCKETS or open_by_ip[ip] >= MAX_PER_IP:
+            await self.close()  # before accept: the handshake is refused
+            return
+        open_by_ip[ip] += 1  # counted before the first await: a burst of handshakes cannot slip past the cap
+        self.counted_ip = ip
+        try:
+            viewer = await database_sync_to_async(viewer_from_scope)(self.scope)
+            self.live_groups = groups_for_viewer(viewer)
+            for group in self.live_groups:
+                await self.channel_layer.group_add(group, self.channel_name)
+            await self.accept()
+        except BaseException:
+            self.uncount()
+            raise
+
+    def uncount(self):
+        if self.counted_ip is not None:
+            open_by_ip[self.counted_ip] -= 1
+            if not open_by_ip[self.counted_ip]:
+                del open_by_ip[self.counted_ip]
+            self.counted_ip = None
 
     async def disconnect(self, code):
+        self.uncount()
         for group in getattr(self, 'live_groups', []):
             await self.channel_layer.group_discard(group, self.channel_name)
 

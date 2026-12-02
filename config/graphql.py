@@ -110,7 +110,11 @@ async def sees_own_hidden(request: HttpRequest) -> bool:
 
 @receiver([post_save, post_delete], sender=Comment, dispatch_uid='graphql-shared-comment')
 @receiver([post_save, post_delete], sender=Attachment, dispatch_uid='graphql-shared-attachment')
-def drop_shared_answers(**kwargs):
+def drop_shared_answers(sender, instance, **kwargs):
+    # A shadowed comment is in no shared answer (shadowing itself is a queryset.update, no signal here): a banned
+    # spammer posting every second must not empty the cache for everyone
+    if sender is Comment and instance.is_shadowed:
+        return
     try:
         cache.incr(SHARED_VERSION_KEY)
     except ValueError:  # no version yet (or evicted)
