@@ -125,7 +125,7 @@ services:
     depends_on:
       app:
         condition: service_healthy
-    mem_limit: 320m  # 210 MB at peak
+    mem_limit: 512m  # 210 MB in the load test, 364 MB after two days in production
 
   front:
     image: ghcr.io/sni10/dzen-test-front:${FRONT_TAG:?set by deploy.sh}
