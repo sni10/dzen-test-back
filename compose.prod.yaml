@@ -63,10 +63,14 @@ services:
     volumes:
       - rabbitmqdata:/var/lib/rabbitmq
     healthcheck:
+      # Each check starts a whole Erlang VM: ~1.5 s of CPU on several cores. Every 15 s that was the "RabbitMQ eats
+      # 2 cores" spikes of the load test, so once a minute, and every 5 s only while it starts
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
-      interval: 15s
+      interval: 60s
       timeout: 10s
-      retries: 10
+      retries: 3
+      start_period: 60s
+      start_interval: 5s
     mem_limit: 384m  # 160 MB at peak; the management plugin needs a little more
     restart: unless-stopped
 
