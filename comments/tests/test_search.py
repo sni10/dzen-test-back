@@ -63,6 +63,11 @@ class ElasticsearchTestCase(TestCase):
     def ids(self, query, viewer=None):
         return search_index().search(query, viewer or Viewer.anonymous(), 1).ids
 
+    @staticmethod
+    def refreshed():
+        """The task does not wait for Elasticsearch's refresh (once a second): a test does not wait that second."""
+        search_index().client.indices.refresh(index=search_index().index)
+
 
 class SearchIndexTests(ElasticsearchTestCase):
     def test_russian_and_english_word_forms(self):
@@ -106,6 +111,7 @@ class SearchIndexTests(ElasticsearchTestCase):
         gone.delete()
 
         index_comments([kept.pk, gone_id])
+        self.refreshed()
 
         self.assertEqual(self.ids('one'), [kept.pk])
 
@@ -136,6 +142,7 @@ class SearchHooksTests(ElasticsearchTestCase):
 
         self.assertEqual(sorted(indexed), sorted([first.pk, first.pk, second.pk]))
         index_comments(indexed)
+        self.refreshed()
         self.assertEqual(self.ids('buy'), [])  # the UFO text is gone, the banned author's comments hidden
 
 

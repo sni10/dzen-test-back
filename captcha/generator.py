@@ -15,7 +15,9 @@ class CaptchaGenerator:
         self.width = width
         self.height = height
         self.font = ImageFont.load_default(size=font_size)
-        self._random = random.SystemRandom()
+        # Noise, colours and angles need no secrecy, only the text does (secrets): SystemRandom here read the OS
+        # entropy for each of ~80 000 random numbers per image, a fifth of its time under load
+        self._random = random.Random()
 
     def text(self) -> str:
         return ''.join(secrets.choice(ALPHABET) for _ in range(self.length))
@@ -45,7 +47,7 @@ class CaptchaGenerator:
 
         image = image.filter(ImageFilter.GaussianBlur(0.6))
         buffer = io.BytesIO()
-        image.save(buffer, format='PNG', optimize=True)
+        image.save(buffer, format='PNG')  # optimize=True: several compressions per image for ~1 KB less
         return buffer.getvalue()
 
     def _color(self, low: int, high: int) -> tuple[int, int, int]:
