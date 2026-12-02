@@ -11,7 +11,7 @@ services:
   elasticsearch: {<<: *host, mem_limit: 1280m}
   front: {<<: *host, mem_limit: 64m}
   caddy: *host  # in production the shared Caddy of the server, outside this stack
-  worker: {<<: *host, mem_limit: 320m}
+  worker: {<<: *host, mem_limit: 512m}
   app:
     <<: *host
     mem_limit: 768m

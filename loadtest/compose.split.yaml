@@ -1,0 +1,11 @@
+# On top of compose.prod-like.yaml: the databases and the broker on their own cores, as if on separate servers.
+# The app server (app, worker, Caddy, front) keeps cores 0-3.
+#   docker compose -f compose.yaml -f loadtest/compose.prod-like.yaml -f loadtest/compose.split.yaml up -d
+x-other-server: &other
+  cpuset: "4-7"
+
+services:
+  db: *other
+  redis: *other
+  rabbitmq: *other
+  elasticsearch: *other
