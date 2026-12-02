@@ -38,7 +38,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 20
-    mem_limit: 700m
+    mem_limit: 700m  # 620 MB at peak (prod-like load test, 300 visitors)
     restart: unless-stopped
 
   redis:
@@ -67,7 +67,7 @@ services:
       interval: 15s
       timeout: 10s
       retries: 10
-    mem_limit: 512m  # the management plugin needs a little more
+    mem_limit: 384m  # 160 MB at peak; the management plugin needs a little more
     restart: unless-stopped
 
   elasticsearch:
@@ -84,8 +84,8 @@ services:
       timeout: 10s
       retries: 20
     # The 512 MB heap plus the JVM's own memory and Lucene's mapped files take ~0.9 GB right after start:
-    # 1 GB left no headroom for indexing under load
-    mem_limit: 1536m
+    # 1 GB left no headroom for indexing under load; 960 MB at peak in the prod-like load test
+    mem_limit: 1280m
     restart: unless-stopped
 
   app:
@@ -103,7 +103,8 @@ services:
       default:
       edge:
         aliases: [dzen-app]
-    mem_limit: 512m
+    # 4 uvicorn processes (WEB_CONCURRENCY): ~0.4 GB idle, ~0.6 GB under 300 visitors, + up to ~120 MB of sockets
+    mem_limit: 768m
 
   worker:
     <<: *backend
@@ -124,7 +125,7 @@ services:
     depends_on:
       app:
         condition: service_healthy
-    mem_limit: 512m
+    mem_limit: 320m  # 210 MB at peak
 
   front:
     image: ghcr.io/sni10/dzen-test-front:${FRONT_TAG:?set by deploy.sh}

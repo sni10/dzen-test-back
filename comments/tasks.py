@@ -34,6 +34,8 @@ def index_comments(comment_ids: list[int]) -> None:
     found = list(Comment.objects.filter(pk__in=comment_ids))
     index = search_index()
     if found:
-        index.save(found)
+        # No wait for the refresh: it held each task ~1 s, 2 a second at most, and at 1M comments a day the queue
+        # only grew. Elasticsearch refreshes every second anyway: searchable as soon, without blocking the worker.
+        index.save(found, wait=False)
     if missing := set(comment_ids) - {comment.pk for comment in found}:
         index.remove(sorted(missing))
