@@ -8,7 +8,7 @@ from asgiref.sync import sync_to_async
 from graphql import GraphQLError
 
 from comments.models import Comment
-from comments.search import PAGE_SIZE as SEARCH_PAGE_SIZE
+from comments.search import MAX_PAGES as SEARCH_MAX_PAGES, PAGE_SIZE as SEARCH_PAGE_SIZE
 from comments.stats import stats_for, top_level_count
 from comments.viewer import Viewer
 
@@ -95,7 +95,7 @@ def _search(viewer: Viewer, query: str, page: int) -> SearchPage:
     items = [SearchHit(comment=CommentType.from_model(comments[pk]), highlight=found.highlights.get(pk))
              for pk in found.ids if pk in comments]
     return SearchPage(items=items, total_count=found.total, page=page,
-                      page_count=max(1, math.ceil(found.total / SEARCH_PAGE_SIZE)))
+                      page_count=min(SEARCH_MAX_PAGES, max(1, math.ceil(found.total / SEARCH_PAGE_SIZE))))
 
 
 @strawberry.type
@@ -109,6 +109,8 @@ class CommentQuery:
             raise GraphQLError(f'At most {MAX_QUERY_LENGTH} characters')
         if page < 1:
             raise GraphQLError('page must be 1 or greater')
+        if page > SEARCH_MAX_PAGES:
+            raise GraphQLError(f'Only the first {SEARCH_MAX_PAGES} pages: refine the query')
         return await sync_to_async(_search)(info.context.viewer, query, page)
 
     @strawberry.field(description='Counters for the stats cards; what a viewer may not know is null')

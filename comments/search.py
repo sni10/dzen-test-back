@@ -16,6 +16,8 @@ from .models import Comment
 from .viewer import Viewer
 
 PAGE_SIZE = 25
+# Elasticsearch pages through the first 10 000 hits only (index.max_result_window): beyond that it refuses
+MAX_PAGES = 10_000 // PAGE_SIZE
 HIGHLIGHT_TAG = 'mark'
 
 MAPPINGS = {
