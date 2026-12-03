@@ -14,7 +14,9 @@ from django.dispatch import receiver
 from django.http import HttpRequest, HttpResponse
 from graphql import FieldNode, GraphQLError, OperationDefinitionNode, OperationType, parse
 from strawberry.django.views import AsyncGraphQLView
-from strawberry.extensions import MaxAliasesLimiter, MaxTokensLimiter, QueryDepthLimiter
+from strawberry.extensions import (
+    MaxAliasesLimiter, MaxTokensLimiter, ParserCache, QueryDepthLimiter, ValidationCache,
+)
 
 from accounts.graphql import AccountMutation, AccountQuery
 from accounts.models import User
@@ -70,6 +72,10 @@ schema = Schema(
         QueryDepthLimiter(max_depth=MAX_DEPTH),
         MaxAliasesLimiter(max_alias_count=MAX_ALIASES),
         MaxTokensLimiter(max_token_count=MAX_TOKENS),
+        # The SPA sends a handful of query texts: parse and validate each once, not on every request (18.6% of the
+        # app's CPU in the load-test profile). After the limiters: a query over a limit fails and is not cached
+        ParserCache(maxsize=256),
+        ValidationCache(maxsize=256),
     ],
 )
 
