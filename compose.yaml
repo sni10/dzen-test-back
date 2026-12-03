@@ -42,7 +42,7 @@ services:
     environment:
       CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY: ${CENTRIFUGO_TOKEN_SECRET}
       CENTRIFUGO_HTTP_API_KEY: ${CENTRIFUGO_API_KEY}
-      CENTRIFUGO_CLIENT_ALLOWED_ORIGINS: ${CENTRIFUGO_ALLOWED_ORIGINS:-http://localhost:8080 http://127.0.0.1:8080}
+      CENTRIFUGO_CLIENT_ALLOWED_ORIGINS: ${CENTRIFUGO_ALLOWED_ORIGINS:-http://localhost:8080 http://127.0.0.1:8080 http://localhost:5173}
       # Instead of the app's old per-IP socket cap: 10 sockets per person (user or guest cookie), 2000 in total,
       # new connections at most 200/s; /api/live/token/ is rate-limited per IP (20/min)
       CENTRIFUGO_CLIENT_USER_CONNECTION_LIMIT: "10"
