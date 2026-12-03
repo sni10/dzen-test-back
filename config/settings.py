@@ -106,15 +106,10 @@ DATABASES = {
 REDIS_URL = ENV.redis.url
 
 # WebSocket groups (Channels) live in Redis, so the web process and Celery workers reach every connection
-CHANNEL_LAYERS = {
-    'default': {
-        # Pub/sub: one PUBLISH per group event, each process fans it out to its own sockets. The list-based
-        # RedisChannelLayer wrote one Redis entry per open socket (300 tabs: 300 writes per new comment).
-        # Live events are fire-and-forget either way: after a reconnect the SPA catches up with commentsSince.
-        'BACKEND': 'channels_redis.pubsub.RedisPubSubChannelLayer',
-        'CONFIG': {'hosts': [ENV.redis.url]},
-    },
-}
+# Live updates: Centrifugo holds the sockets, the app publishes over its HTTP API (comments/live.py)
+CENTRIFUGO_URL = ENV.centrifugo.url
+CENTRIFUGO_API_KEY = ENV.centrifugo.api_key.get_secret_value()
+CENTRIFUGO_TOKEN_SECRET = ENV.centrifugo.token_secret.get_secret_value()
 
 CACHES = {
     'default': {
@@ -161,6 +156,7 @@ REST_FRAMEWORK = {
         'captcha': '30/min',
         'comment_create': '10/min',
         'comment_preview': '60/min',
+        'live_token': '20/min',  # a tab takes one per connect and one per 10 min
         'auth_register': '5/min',
         'auth_login': '10/min',
         'auth_refresh': '30/min',

@@ -1,22 +1,16 @@
-import uuid
 from unittest import mock
 
-from asgiref.sync import sync_to_async
-from channels.testing import WebsocketCommunicator
-from django.conf import settings
 from django.core.cache import cache
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase
 from django.urls import reverse
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
 from accounts.models import User
 from accounts.tokens import user_from_token
 from accounts.views import REFRESH_COOKIE
-from comments.live import ChannelsNotifier
 from comments.tests.factories import make_comment
 from comments.tests.test_create import FakeCaptcha
 from common.guest import COOKIE_NAME as GUEST_COOKIE
-from config.asgi import application
 
 PASSWORD = 'correct-horse-battery-9'
 
@@ -242,32 +236,3 @@ class TokenIdentityTests(TestCase):
                                     headers={'Authorization': 'Bearer garbage'})
 
         self.assertEqual(response.status_code, 401)
-
-
-class WebSocketTokenTests(TransactionTestCase):
-    """The socket learns the user from ?token= (browsers cannot set headers on a WebSocket)."""
-
-    def setUp(self):
-        default = settings.CHANNEL_LAYERS['default']
-        isolated = self.settings(CHANNEL_LAYERS={
-            'default': {**default, 'CONFIG': {**default['CONFIG'], 'prefix': f'test-{uuid.uuid4().hex}'}},
-        })
-        isolated.enable()
-        self.addCleanup(isolated.disable)
-
-    async def test_signed_in_user_receives_own_shadowed_comment(self):
-        user = await sync_to_async(User.objects.create_user)('Rum8', 'rum@example.com', PASSWORD,
-                                                             is_shadowbanned=True)
-        token = str(AccessToken.for_user(user))
-        own = WebsocketCommunicator(application, f'/ws/comments/?token={token}',
-                                    headers=[(b'origin', b'http://testserver')])
-        stranger = WebsocketCommunicator(application, '/ws/comments/', headers=[(b'origin', b'http://testserver')])
-        self.assertTrue((await own.connect())[0] and (await stranger.connect())[0])
-
-        comment = await sync_to_async(make_comment)(user=user, is_shadowed=True)
-        await sync_to_async(ChannelsNotifier().comment_created)(comment)
-
-        self.assertEqual((await own.receive_json_from(timeout=2))['comment']['id'], str(comment.pk))
-        self.assertTrue(await stranger.receive_nothing(timeout=0.3))
-        await own.disconnect()
-        await stranger.disconnect()

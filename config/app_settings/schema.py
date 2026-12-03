@@ -64,6 +64,16 @@ class DatabaseSettings(Section):
     port: Port = 5432
 
 
+class CentrifugoSettings(Section):
+    """Live updates: Centrifugo holds the sockets, the app publishes to it and signs the connection tokens."""
+
+    model_config = SettingsConfigDict(env_prefix='CENTRIFUGO_')
+
+    url: str = 'http://centrifugo:8000'  # the compose service; its HTTP API is not published
+    api_key: SecretStr  # Centrifugo's http_api.key
+    token_secret: SecretStr  # Centrifugo's client.token.hmac_secret_key
+
+
 class RedisSettings(Section):
     """Cache now; later also CAPTCHA answers and the Channels layer."""
 
@@ -135,6 +145,7 @@ class AppSettings(BaseModel):
     django: DjangoSettings
     db: DatabaseSettings
     redis: RedisSettings
+    centrifugo: CentrifugoSettings
     email: EmailSettings
     cors: CorsSettings
     static: StaticSettings

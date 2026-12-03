@@ -6,11 +6,15 @@ from rest_framework.views import APIView
 
 from common.guest import client_ip, client_user_agent
 
+from accounts.tokens import user_from_request
+
 from .container import comment_service
+from .live import connection_token
 from .serializers import (
     CommentCreateSerializer, CommentPreviewResultSerializer, CommentPreviewSerializer, CommentSerializer,
 )
 from .services import Author, CommentError, InvalidMarkup
+from .viewer import Viewer
 
 
 def error_response(error: CommentError) -> Response:
@@ -75,3 +79,20 @@ class CommentCreateView(APIView):
             return error_response(error)
 
         return Response(CommentSerializer(comment).data, status=status.HTTP_201_CREATED)
+
+
+class LiveTokenView(APIView):
+    """A token for the live socket (Centrifugo): the guest by the cookie, a user by the Bearer access token.
+
+    Rate-limited per IP: the token is the only way in, so this limits how fast one address opens sockets
+    (Centrifugo adds a limit of connections per person and in total).
+    """
+
+    authentication_classes = []  # an expired access token is not an error here: the socket opens as the guest
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'live_token'
+
+    @extend_schema(responses={200: OpenApiResponse(description='{"token": "<JWT for Centrifugo>"}')})
+    def get(self, request):
+        viewer = Viewer.of(user_from_request(request), request.guest_key)
+        return Response({'token': connection_token(viewer)})

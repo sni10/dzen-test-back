@@ -2,7 +2,7 @@ from functools import cache
 
 from captcha.container import captcha_service
 
-from .live import ChannelsNotifier
+from .live import CentrifugoNotifier
 from .markup import CommentMarkup
 from .reactions import ReactionService
 from .services import CommentService
@@ -20,8 +20,8 @@ def comment_service() -> CommentService:
 
 
 @cache
-def notifier() -> ChannelsNotifier:
-    return ChannelsNotifier()
+def notifier() -> CentrifugoNotifier:
+    return CentrifugoNotifier()
 
 
 @cache

@@ -19,7 +19,7 @@
 Бэкенд «SPA-комментарии»: древовидные комментарии с CAPTCHA, вложения, обновления
 в реальном времени по WebSocket, модерация, поиск.
 
-Стек: Python 3.14, Django 6, DRF, Strawberry GraphQL, Channels (WebSocket), PostgreSQL 18
+Стек: Python 3.14, Django 6, DRF, Strawberry GraphQL, Centrifugo (WebSocket), PostgreSQL 18
 (и полнотекстовый поиск), Redis, Celery (брокер — Redis), JWT, Caddy, Docker.
 Фронтенд: [dzen-test-front](https://github.com/sni10/dzen-test-front) (Vue 3).
 
@@ -109,8 +109,9 @@ docker compose up --build
 |---|---|
 | `/graphql` | GraphQL (чтение комментариев, голоса, закладки, модерация, поиск; в браузере — GraphiQL) |
 | `/api/...` | REST: CAPTCHA, публикация комментариев, предпросмотр, health; Swagger на `/api/docs/` |
-| `/api/auth/...` | JWT: `register/`, `login/` (по имени или e-mail), `refresh/`, `logout/`. Access-токен (15 мин) передаётся в `Authorization: Bearer`, для WebSocket — в `?token=`; refresh-токен (7 дней, меняется при каждом обновлении) хранится в httpOnly-cookie |
-| `/ws/comments/` | WebSocket: события `comment.created`, `comment.updated`, `comment.score`, `attachment.updated` приходят на все открытые страницы |
+| `/api/auth/...` | JWT: `register/`, `login/` (по имени или e-mail), `refresh/`, `logout/`. Access-токен (15 мин) передаётся в `Authorization: Bearer`; refresh-токен (7 дней, меняется при каждом обновлении) хранится в httpOnly-cookie |
+| `/api/live/token/` | Токен для WebSocket (Centrifugo): гость — по cookie, пользователь — по `Authorization: Bearer`; в токене каналы, которые ему можно получать. Не чаще 20 раз в минуту с IP |
+| `/connection/websocket` | WebSocket (Centrifugo): события `comment.created`, `comment.updated`, `comment.score`, `attachment.updated` приходят на все открытые страницы; теневые — только автору и модераторам. До 10 сокетов на человека, 2000 всего |
 | `/media/...`, `/admin/`, `/static/...` | Django |
 | всё остальное | SPA (nginx из dzen-test-front) |
 

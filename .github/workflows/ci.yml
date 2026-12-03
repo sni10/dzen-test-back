@@ -62,6 +62,8 @@ jobs:
       DB_HOST: 127.0.0.1
       DB_PORT: '5432'
       REDIS_URL: redis://127.0.0.1:6379/0
+      CENTRIFUGO_API_KEY: ci-api-key  # tests never reach Centrifugo: they check what would be sent
+      CENTRIFUGO_TOKEN_SECRET: ci-token-secret-long-enough-for-hs256
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.2.0  # no floating major tag upstream

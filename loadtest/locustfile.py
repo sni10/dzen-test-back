@@ -5,10 +5,12 @@
 Posting needs the CAPTCHA answer: like a real client cannot, the test reads it from the local Redis
 (REDIS_URL, default the compose one on 127.0.0.1:6380). No bypass in the application.
 """
+import json
 import os
 import random
 import time
 
+import gevent
 import redis
 from locust import HttpUser, between, constant_throughput, events, task
 from websockets.sync.client import connect as ws_connect
@@ -72,20 +74,39 @@ class Tab(HttpUser):
         self.client.headers['X-Forwarded-For'] = self.ip
         # Comments this visitor has seen: per visitor, as visibility is (a shadow-banned author sees own posts)
         self.seen_ids: list[str] = []
-        self.socket = None
-        # An open tab holds the live socket for as long as it is open, as the SPA does
-        url = self.host.replace('http', 'ws', 1) + '/ws/comments/'
+        self.socket = self.pump = None
+        # An open tab holds the live socket (Centrifugo) for as long as it is open, as the SPA does: a token from
+        # the app, then Centrifugo's connect command
         started = time.perf_counter()
         try:
+            token = self.client.get('/api/live/token/', name='live token').json()['token']
+            url = self.host.replace('http', 'ws', 1) + '/connection/websocket'
             self.socket = ws_connect(url, origin=self.host, user_agent_header=USER_AGENT, open_timeout=15,
                                      additional_headers={'X-Forwarded-For': self.ip})
+            self.socket.send(json.dumps({'id': 1, 'connect': {'token': token, 'name': 'locust'}}))
+            reply = json.loads(self.socket.recv(timeout=15).splitlines()[0])
+            if 'error' in reply:
+                raise ConnectionError(reply['error'])
+            self.pump = gevent.spawn(self.answer_pings)
             error = None
         except Exception as exc:  # noqa: BLE001 — reported to Locust as a failure
             error = exc
         events.request.fire(request_type='WS', name='live socket', response_time=(time.perf_counter() - started) * 1000,
                             response_length=0, exception=error, context={})
 
+    def answer_pings(self):
+        """Reads the events (and drops them) and answers Centrifugo's pings: an empty object, every 25 s."""
+        try:
+            while True:
+                for line in self.socket.recv().splitlines():
+                    if line == '{}':
+                        self.socket.send('{}')
+        except Exception:  # noqa: BLE001 — closed: the visitor left or the server dropped it
+            pass
+
     def on_stop(self):
+        if self.pump:
+            self.pump.kill()
         if self.socket:
             self.socket.close()
 

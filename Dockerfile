@@ -34,11 +34,11 @@ EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=5 \
     CMD python -c "import urllib.request,sys; sys.exit(urllib.request.urlopen('http://127.0.0.1:8000/api/health/', timeout=4).status != 200)"
 ENTRYPOINT ["sh", "./docker/entrypoint.sh"]
-# granian (HTTP and WebSocket in Rust; uvloop): less CPU per request than uvicorn, which matters when the app's CPU
-# is the limit. asginl: Django has no lifespan handler. Keep-alive connections stay open until Caddy closes them, so no
-# 502 "connection reset" when Caddy reuses an idle one (uvicorn closed them after 5 s). HTTP requests are capped in
-# config/asgi.py (not by the server: an open WebSocket, one per tab, must not take a slot).
+# granian (HTTP in Rust, uvloop; the live sockets are in Centrifugo): less CPU per request than uvicorn, which matters
+# when the app's CPU is the limit. asginl: Django has no lifespan handler. Keep-alive connections stay open until Caddy
+# closes them, so no 502 "connection reset" when Caddy reuses an idle one (uvicorn closed them after 5 s).
+# HTTP requests are capped in config/asgi.py.
 # Worker processes: WEB_CONCURRENCY. Python runs on one core per process, so one per core: the server has 4 cores
 # (4 processes: ~0.4 GB idle, ~0.6 GB under 300 visitors in the prod-like load test)
 ENV WEB_CONCURRENCY=4
-CMD ["sh", "-c", "exec granian config.asgi:application --interface asginl --host 0.0.0.0 --port 8000 --loop uvloop --workers \"$WEB_CONCURRENCY\""]
+CMD ["sh", "-c", "exec granian config.asgi:application --interface asginl --host 0.0.0.0 --port 8000 --no-ws --loop uvloop --workers \"$WEB_CONCURRENCY\""]

@@ -12,6 +12,7 @@ x-backend: &backend
     DB_HOST: db
     DB_PORT: "5432"
     REDIS_URL: redis://redis:6379/0
+    CENTRIFUGO_URL: http://centrifugo:8000
   volumes:
     - media:/app/media
   restart: unless-stopped
@@ -46,6 +47,33 @@ services:
     mem_limit: 128m
     restart: unless-stopped
 
+  # Live updates: holds the browsers' sockets and fans out what the app publishes (comments/live.py).
+  # Browsers reach only /connection/* through Caddy; the HTTP API (publish) needs the API key.
+  centrifugo:
+    image: centrifugo/centrifugo:v6
+    command: ["centrifugo"]
+    environment:
+      CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY: ${CENTRIFUGO_TOKEN_SECRET}
+      CENTRIFUGO_HTTP_API_KEY: ${CENTRIFUGO_API_KEY}
+      CENTRIFUGO_CLIENT_ALLOWED_ORIGINS: https://${SITE_ADDRESS}
+      # Instead of the app's old per-IP socket cap: 10 sockets per person (user or guest cookie), 2000 in total,
+      # new connections at most 200/s; /api/live/token/ is rate-limited per IP (20/min)
+      CENTRIFUGO_CLIENT_USER_CONNECTION_LIMIT: "10"
+      CENTRIFUGO_CLIENT_CONNECTION_LIMIT: "2000"
+      CENTRIFUGO_CLIENT_CONNECTION_RATE_LIMIT: "200"
+      CENTRIFUGO_HEALTH_ENABLED: "true"
+    networks:
+      default:
+      edge:
+        aliases: [dzen-centrifugo]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    mem_limit: 128m
+    restart: unless-stopped
+
   app:
     <<: *backend
     depends_on:
@@ -57,7 +85,7 @@ services:
       default:
       edge:
         aliases: [dzen-app]
-    # 4 granian processes (WEB_CONCURRENCY): ~0.4 GB idle, ~0.6 GB under 300 visitors, + up to ~120 MB of sockets
+    # 4 granian processes (WEB_CONCURRENCY): ~0.4 GB idle, ~0.6 GB under 300 visitors (the sockets are in Centrifugo)
     mem_limit: 768m
 
   worker:
@@ -66,6 +94,7 @@ services:
       DB_HOST: db
       DB_PORT: "5432"
       REDIS_URL: redis://redis:6379/0
+      CENTRIFUGO_URL: http://centrifugo:8000
       RUN_MIGRATIONS: "0"
     command: ["celery", "-A", "config", "worker", "--loglevel", "info", "--concurrency", "2"]
     healthcheck:  # answers only when connected to the broker; the image's own check probes HTTP

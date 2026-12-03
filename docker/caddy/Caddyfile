@@ -24,7 +24,12 @@
 		file_server
 	}
 
-	@backend path /api/* /graphql /graphql/* /ws/* /admin /admin/* /static/*
+	# Live sockets: Centrifugo
+	handle /connection/* {
+		reverse_proxy centrifugo:8000
+	}
+
+	@backend path /api/* /graphql /graphql/* /admin /admin/* /static/*
 	handle @backend {
 		reverse_proxy app:8000
 	}

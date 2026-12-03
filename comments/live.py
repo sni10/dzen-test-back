@@ -1,18 +1,27 @@
-"""Live updates over WebSocket: who receives which event, the event payloads and the sender.
+"""Live updates: who receives which event, the event payloads and the sender.
+
+The sockets are held by Centrifugo (a separate server in Go), not by the app: the app publishes each event once
+over Centrifugo's HTTP API and Centrifugo fans it out. A browser connects with a token from /api/live/token/ that
+lists the channels it may receive; it cannot subscribe to anything else.
 
 Payloads use the same field names as the GraphQL `Comment` type, so the SPA handles both the same way.
 Visibility follows `visible_to`: a shadowed comment goes only to its author and to moderators.
 """
 import logging
+import time
+import urllib.request
 from typing import Protocol
 
-from asgiref.sync import async_to_sync
-from channels.layers import get_channel_layer
+import jwt
+import orjson
+from django.conf import settings
 
 from .models import Attachment, Comment
 from .viewer import Viewer
 
 logger = logging.getLogger(__name__)
+
+TOKEN_TTL = 600  # s; the client asks for a new token before it expires (centrifuge-js does it itself)
 
 PUBLIC = 'comments'
 MODERATORS = 'comments.moderators'
@@ -27,7 +36,7 @@ def author_group(user_id: int | None = None, guest_key=None) -> str | None:
 
 
 def groups_for_viewer(viewer: Viewer) -> list[str]:
-    """Groups a connection joins: everyone gets public events, plus own shadowed ones, moderators all."""
+    """Channels a connection receives: everyone gets public events, plus own shadowed ones, moderators all."""
     groups = [PUBLIC]
     if viewer.is_moderator:
         groups.append(MODERATORS)
@@ -89,8 +98,18 @@ class Notifier(Protocol):
     def comment_updated(self, comment: Comment) -> None: ...
 
 
-class ChannelsNotifier:
-    """Sends events through the Channels layer (Redis): from the web process and from Celery workers alike."""
+def connection_token(viewer: Viewer) -> str:
+    """A Centrifugo connection token: who it is (`sub`, one connection limit per person) and the channels it gets."""
+    if viewer.user_id is not None:
+        sub = f'user:{viewer.user_id}'
+    else:
+        sub = f'guest:{viewer.guest_key}' if viewer.guest_key else ''
+    claims = {'sub': sub, 'exp': int(time.time()) + TOKEN_TTL, 'channels': groups_for_viewer(viewer)}
+    return jwt.encode(claims, settings.CENTRIFUGO_TOKEN_SECRET, algorithm='HS256')
+
+
+class CentrifugoNotifier:
+    """Publishes events to Centrifugo: from the web process and from Celery workers alike."""
 
     def comment_created(self, comment: Comment) -> None:
         self._send(groups_for_comment(comment), {'type': 'comment.created', 'comment': comment_payload(comment)})
@@ -114,11 +133,16 @@ class ChannelsNotifier:
                                                  'score': score})
 
     @staticmethod
-    def _send(groups: list[str], payload: dict) -> None:
-        """A failed broadcast must not fail the request or the task: clients catch up on reconnect."""
+    def _send(channels: list[str], payload: dict) -> None:
+        """One request per event, whatever the number of sockets. A failed broadcast must not fail the request or
+        the task: clients catch up on reconnect."""
+        request = urllib.request.Request(
+            f'{settings.CENTRIFUGO_URL}/api/broadcast',
+            data=orjson.dumps({'channels': channels, 'data': payload}),
+            headers={'Content-Type': 'application/json', 'X-API-Key': settings.CENTRIFUGO_API_KEY},
+        )
         try:
-            layer = get_channel_layer()
-            for group in groups:
-                async_to_sync(layer.group_send)(group, {'type': 'live.event', 'payload': payload})
+            with urllib.request.urlopen(request, timeout=2) as response:
+                response.read()
         except Exception:
             logger.exception('Live event %s was not sent', payload['type'])

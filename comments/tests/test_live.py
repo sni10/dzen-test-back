@@ -1,26 +1,28 @@
 import uuid
 from unittest import mock
 
-from asgiref.sync import sync_to_async
-from channels.testing import WebsocketCommunicator
-from django.conf import settings
+import jwt
+import orjson
+from django.core.cache import cache
 from django.core.files.base import ContentFile
-from django.test import TestCase, TransactionTestCase, override_settings
+from django.test import TestCase, override_settings
+from django.urls import reverse
+from rest_framework_simplejwt.tokens import AccessToken
 
 from accounts.models import User
 from comments.live import (
-    MODERATORS, PUBLIC, ChannelsNotifier, comment_payload, groups_for_comment, groups_for_viewer,
+    MODERATORS, PUBLIC, CentrifugoNotifier, comment_payload, groups_for_comment, groups_for_viewer,
 )
 from comments.markup import CommentMarkup
 from comments.models import Attachment
 from comments.services import Author, CommentService, NewComment
 from comments.viewer import Viewer
 from common.guest import COOKIE_NAME
-from config.asgi import application
 
 from .factories import make_comment
 from .test_attachments import MEDIA_ROOT, image_bytes
 from .test_create import FakeCaptcha, RecordingNotifier
+
 
 class GroupsTests(TestCase):
     def test_viewer_groups(self):
@@ -94,132 +96,72 @@ class TaskNotifiesTests(TestCase):
         attachment.file.save('a.jpg', ContentFile(image_bytes()), save=False)
         attachment.save()
 
-        with mock.patch.object(ChannelsNotifier, 'attachment_updated') as notified:
+        with mock.patch.object(CentrifugoNotifier, 'attachment_updated') as notified:
             process_attachment(attachment.pk)
 
         self.assertEqual(notified.call_args.args[0].status, 'ready')
 
 
-class WebSocketTests(TransactionTestCase):
-    """Through the real ASGI application: origin check, cookies, groups, events.
+class LiveTokenTests(TestCase):
+    """The token is the only way onto the socket: Centrifugo trusts its channels list and refuses anything else."""
 
-    TransactionTestCase: the consumer closes stale DB connections (database_sync_to_async), which would
-    break the per-test transaction of TestCase. The real Redis channel layer, as in production: the
-    in-memory one is not thread-safe, and the notifier sends from another thread / event loop.
-    Each test gets its own Redis prefix, so no event of an earlier test can reach it.
-    """
+    def claims(self, response):
+        self.assertEqual(response.status_code, 200)
+        return jwt.decode(response.json()['token'], 'test-token-secret', algorithms=['HS256'])
 
     def setUp(self):
-        default = settings.CHANNEL_LAYERS['default']
-        layers = {'default': {**default, 'CONFIG': {**default['CONFIG'], 'prefix': f'test-{uuid.uuid4().hex}'}}}
-        isolated = self.settings(CHANNEL_LAYERS=layers)
-        isolated.enable()
-        self.addCleanup(isolated.disable)
+        cache.clear()  # throttle counters
+        self.secrets = self.settings(CENTRIFUGO_TOKEN_SECRET='test-token-secret')
+        self.secrets.enable()
+        self.addCleanup(self.secrets.disable)
 
-    # The origin validator reads ALLOWED_HOSTS once, when config.asgi is imported; during tests Django always
-    # allows 'testserver' (a local .env may allow more, CI does not)
-    async def connect(self, origin='http://testserver', guest_key=None, ip=None):
-        headers = [(b'origin', origin.encode())]
-        if guest_key:
-            headers.append((b'cookie', f'{COOKIE_NAME}={guest_key}'.encode()))
-        if ip:
-            headers.append((b'x-forwarded-for', ip.encode()))  # as Caddy sends it
-        communicator = WebsocketCommunicator(application, '/ws/comments/', headers=headers)
-        connected, _ = await communicator.connect()
-        return communicator, connected
-
-    async def test_public_comment_reaches_every_connection(self):
-        first, ok_first = await self.connect()
-        second, ok_second = await self.connect(guest_key=uuid.uuid4())
-        self.assertTrue(ok_first and ok_second)
-
-        comment = await sync_to_async(make_comment)(text='Live!')
-        await sync_to_async(ChannelsNotifier().comment_created)(comment)
-
-        for communicator in (first, second):
-            event = await communicator.receive_json_from(timeout=2)
-            self.assertEqual((event['type'], event['comment']['id'], event['comment']['text']),
-                             ('comment.created', str(comment.pk), 'Live!'))
-            await communicator.disconnect()
-
-    async def test_shadowed_comment_reaches_only_its_author(self):
+    def test_a_guest_gets_the_public_channel_and_its_own(self):
         key = uuid.uuid4()
-        author, _ = await self.connect(guest_key=key)
-        stranger, _ = await self.connect(guest_key=uuid.uuid4())
+        self.client.cookies[COOKIE_NAME] = str(key)
 
-        comment = await sync_to_async(make_comment)(is_shadowed=True, guest_key=key)
-        await sync_to_async(ChannelsNotifier().comment_created)(comment)
+        claims = self.claims(self.client.get(reverse('live-token')))
 
-        self.assertEqual((await author.receive_json_from(timeout=2))['comment']['id'], str(comment.pk))
-        self.assertTrue(await stranger.receive_nothing(timeout=0.3))
-        await author.disconnect()
-        await stranger.disconnect()
+        self.assertEqual(claims['sub'], f'guest:{key}')
+        self.assertEqual(claims['channels'], [PUBLIC, f'comments.guest.{key}'])
 
-    async def test_attachment_update_event(self):
-        communicator, _ = await self.connect()
+    def test_a_user_by_the_bearer_token_and_a_moderator_gets_everything(self):
+        user = User.objects.create_user('Mod', 'mod@example.com', 'a-long-password-1', role=User.Role.ADMIN)
 
-        def make_attachment():
-            attachment = Attachment.objects.create(comment=make_comment(), kind='text', file='x.txt',
-                                                   original_name='x.txt', size=3, status='ready')
-            ChannelsNotifier().attachment_updated(attachment)
-            return attachment
+        claims = self.claims(self.client.get(reverse('live-token'),
+                                             headers={'Authorization': f'Bearer {AccessToken.for_user(user)}'}))
 
-        attachment = await sync_to_async(make_attachment)()
+        self.assertEqual(claims['sub'], f'user:{user.pk}')
+        self.assertEqual(claims['channels'], [PUBLIC, MODERATORS, f'comments.user.{user.pk}'])
 
-        event = await communicator.receive_json_from(timeout=2)
-        self.assertEqual(event['type'], 'attachment.updated')
-        self.assertEqual(event['commentId'], str(attachment.comment_id))
-        self.assertEqual(event['attachment']['status'], 'ready')
-        await communicator.disconnect()
+    def test_an_expired_access_token_connects_as_the_guest(self):
+        claims = self.claims(self.client.get(reverse('live-token'), headers={'Authorization': 'Bearer garbage'}))
 
-    async def test_other_sites_cannot_connect(self):
-        communicator, connected = await self.connect(origin='https://evil.example')
+        self.assertTrue(claims['sub'].startswith('guest:'))
 
-        self.assertFalse(connected)
+    def test_rate_limited_per_ip(self):
+        with mock.patch.dict('rest_framework.throttling.ScopedRateThrottle.THROTTLE_RATES', {'live_token': '2/min'}):
+            codes = [self.client.get(reverse('live-token')).status_code for _ in range(3)]
 
-    async def test_socket_caps_refuse_the_handshake(self):
-        from collections import Counter
-
-        from comments import consumers
-
-        with mock.patch.object(consumers, 'open_by_ip', Counter()), mock.patch.object(consumers, 'MAX_PER_IP', 2):
-            first, ok_first = await self.connect()
-            second, ok_second = await self.connect()
-            third, ok_third = await self.connect()  # the same IP, over its cap
-            self.assertEqual((ok_first, ok_second, ok_third), (True, True, False))
-
-            await first.disconnect()
-            again, ok_again = await self.connect()  # a freed slot is taken again
-            self.assertTrue(ok_again)
-
-            with mock.patch.object(consumers, 'MAX_SOCKETS', 2):  # the process is full
-                _, ok_full = await self.connect()
-            self.assertFalse(ok_full)
-            await second.disconnect()
-            await again.disconnect()
-            self.assertEqual(consumers.open_by_ip.total(), 0)
-
-    async def test_the_cap_counts_the_visitor_ip_from_the_proxy(self):
-        from collections import Counter
-
-        from comments import consumers
-
-        with mock.patch.object(consumers, 'open_by_ip', Counter()):
-            communicator, _ = await self.connect(ip='203.0.113.9')
-            self.assertEqual(consumers.open_by_ip['203.0.113.9'], 1)
-            await communicator.disconnect()
-
-    async def test_messages_from_the_client_are_ignored(self):
-        communicator, _ = await self.connect()
-
-        await communicator.send_json_to({'type': 'anything'})
-
-        self.assertTrue(await communicator.receive_nothing(timeout=0.2))
-        await communicator.disconnect()
+        self.assertEqual(codes, [200, 200, 429])
 
 
-class BroadcastFailureTests(TestCase):
+@override_settings(CENTRIFUGO_URL='http://centrifugo.test', CENTRIFUGO_API_KEY='test-api-key')
+class CentrifugoNotifierTests(TestCase):
+    def test_one_broadcast_per_event_to_the_channels_that_may_see_it(self):
+        key = uuid.uuid4()
+        comment = make_comment(is_shadowed=True, guest_key=key)
+
+        with mock.patch('urllib.request.urlopen') as urlopen:
+            CentrifugoNotifier().comment_created(comment)
+
+        [request] = [call.args[0] for call in urlopen.call_args_list]
+        body = orjson.loads(request.data)
+        self.assertEqual(request.full_url, 'http://centrifugo.test/api/broadcast')
+        self.assertEqual(request.get_header('X-api-key'), 'test-api-key')
+        self.assertEqual(body['channels'], [MODERATORS, f'comments.guest.{key}'])
+        self.assertEqual(body['data']['type'], 'comment.created')
+        self.assertEqual(body['data']['comment']['id'], str(comment.pk))
+
     def test_a_failed_broadcast_does_not_raise(self):
-        with mock.patch('comments.live.get_channel_layer', side_effect=ConnectionError), \
-                self.assertLogs('comments.live', 'ERROR'):
-            ChannelsNotifier().comment_created(make_comment())
+        with mock.patch('urllib.request.urlopen', side_effect=ConnectionError), self.assertLogs('comments.live'):
+            CentrifugoNotifier().comment_created(make_comment())
