@@ -5,6 +5,7 @@ clearing cookies gives a new identity, which is acceptable for guests.
 """
 import uuid
 
+from asgiref.sync import iscoroutinefunction, markcoroutinefunction
 from django.conf import settings
 
 COOKIE_NAME = 'guest_key'
@@ -19,18 +20,37 @@ def parse_guest_key(value: str | None) -> uuid.UUID | None:
 
 
 class GuestKeyMiddleware:
-    """Sets `request.guest_key`; issues the cookie on the first request that does not have a valid one."""
+    """Sets `request.guest_key`; issues the cookie on the first request that does not have a valid one.
+
+    Sync and async: under ASGI a sync-only middleware moves every request to a thread and back.
+    """
+
+    sync_capable = True
+    async_capable = True
 
     def __init__(self, get_response):
         self.get_response = get_response
+        if iscoroutinefunction(get_response):
+            markcoroutinefunction(self)
 
     def __call__(self, request):
+        if iscoroutinefunction(self):
+            return self._acall(request)
+        is_new = self._identify(request)
+        return self._issue(request, self.get_response(request), is_new)
+
+    async def _acall(self, request):
+        is_new = self._identify(request)
+        return self._issue(request, await self.get_response(request), is_new)
+
+    @staticmethod
+    def _identify(request) -> bool:
         key = parse_guest_key(request.COOKIES.get(COOKIE_NAME))
-        is_new = key is None
         request.guest_key = key or uuid.uuid4()
+        return key is None
 
-        response = self.get_response(request)
-
+    @staticmethod
+    def _issue(request, response, is_new: bool):
         if is_new:
             response.set_cookie(
                 COOKIE_NAME,

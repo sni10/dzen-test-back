@@ -797,9 +797,9 @@ dependencies = [
     { name = "psycopg", extra = ["binary", "pool"] },
     { name = "pydantic-settings" },
     { name = "redis" },
+    { name = "servestatic" },
     { name = "strawberry-graphql" },
     { name = "uvicorn", extra = ["standard"] },
-    { name = "whitenoise" },
 ]
 
 [package.dev-dependencies]
@@ -828,9 +828,9 @@ requires-dist = [
     { name = "psycopg", extras = ["binary", "pool"], specifier = ">=3.3.9" },
     { name = "pydantic-settings", specifier = ">=2.16.3" },
     { name = "redis", specifier = ">=8.2.0" },
+    { name = "servestatic", specifier = ">=4.5.1" },
     { name = "strawberry-graphql", specifier = ">=0.341.3" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.54.0" },
-    { name = "whitenoise", specifier = ">=6.12.0" },
 ]
 
 [package.metadata.requires-dev]
@@ -2057,6 +2057,18 @@ wheels = [
 ]
 
 [[package]]
+name = "servestatic"
+version = "4.5.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "asgiref" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/47/c0/7971832ca38064dd9e318d577f5048d884c94fbbb81128e900db1b55d4be/servestatic-4.5.1.tar.gz", hash = "sha256:24d33c2d36d9feb0e19c9afa7d80354a5530f110e29ab402248eb5de9053eb8e", size = 39874, upload-time = "2026-12-02T06:00:37.429Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/dd/27/f0c7d396d21f765aa84da764bace01bcfc00aa4c1b0c95cf1bf7bcd91cd3/servestatic-4.5.1-py3-none-any.whl", hash = "sha256:16addfe342bd6183b1bfc1dd73621aa56318de0efca21621cc16fe2a61d52303", size = 46977, upload-time = "2026-12-02T06:00:36.386Z" },
+]
+
+[[package]]
 name = "service-identity"
 version = "26.1.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2546,15 +2558,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/a4/34/4dd12fc8bb7d61c91467ec3efe415ffa7d5456f799954b40c5bbaeae470e/werkzeug-3.1.9.tar.gz", hash = "sha256:55ca7c70a75689be937aa27f8ff4b018f06ff4838fc73045560bf0f5a1291060", size = 940188, upload-time = "2026-09-27T18:33:41.637Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a1/38/df03f564f43cec2684823f3cccae1a652ee7face1cbaa76fb223096e64d7/werkzeug-3.1.9-py3-none-any.whl", hash = "sha256:6392e50c78460ba618e5b21f08a71f59c99ce99cdc6cf6e3dd7e6ccca8754fab", size = 228700, upload-time = "2026-09-27T18:33:39.685Z" },
-]
-
-[[package]]
-name = "whitenoise"
-version = "6.12.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/cb/2a/55b3f3a4ec326cd077c1c3defeee656b9298372a69229134d930151acd01/whitenoise-6.12.0.tar.gz", hash = "sha256:f723ebb76a112e98816ff80fcea0a6c9b8ecde835f8ddda25df7a30a3c2db6ad", size = 26841, upload-time = "2026-02-27T00:05:42.028Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/db/eb/d5583a11486211f3ebd4b385545ae787f32363d453c19fffd81106c9c138/whitenoise-6.12.0-py3-none-any.whl", hash = "sha256:fc5e8c572e33ebf24795b47b6a7da8da3c00cff2349f5b04c02f28d0cc5a3cc2", size = 20302, upload-time = "2026-02-27T00:05:40.086Z" },
 ]
 
 [[package]]

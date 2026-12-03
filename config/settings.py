@@ -55,7 +55,9 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
-    'whitenoise.middleware.WhiteNoiseMiddleware',  # admin static from the app container
+    # Admin static from the app container. ServeStatic, not WhiteNoise: WhiteNoise is sync only, and one sync
+    # middleware sends every request to a thread and back (measured in the profile of the load test)
+    'servestatic.middleware.ServeStaticMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.common.CommonMiddleware',
