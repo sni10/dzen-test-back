@@ -63,11 +63,15 @@ class Comment(models.Model):
 
     class Meta:
         indexes = [
-            # top-level table: parent IS NULL + every sortable column, id as the tie-breaker
-            # Sorts of the feed; is_shadowed rides along so the visibility filter is answered by the index
-            models.Index(fields=['parent', 'created_at', 'id', 'is_shadowed'], name='comment_feed_created'),
-            models.Index(fields=['parent', 'user_name', 'id', 'is_shadowed'], name='comment_feed_user_name'),
-            models.Index(fields=['parent', 'email', 'id', 'is_shadowed'], name='comment_feed_email'),
+            # Sorts of the feed (top level: parent IS NULL), id as the tie-breaker; is_shadowed rides along so the
+            # visibility filter is answered by the index. Partial, not (parent, column, ...): Postgres does not take
+            # `parent IS NULL` for an equality, so it read all ~200k top-level rows and sorted them (66 ms a page)
+            models.Index(fields=['created_at', 'id', 'is_shadowed'], condition=Q(parent__isnull=True),
+                         name='comment_feed_created'),
+            models.Index(fields=['user_name', 'id', 'is_shadowed'], condition=Q(parent__isnull=True),
+                         name='comment_feed_user_name'),
+            models.Index(fields=['email', 'id', 'is_shadowed'], condition=Q(parent__isnull=True),
+                         name='comment_feed_email'),
             models.Index(fields=['root', 'created_at', 'id'], name='comment_thread'),
             # Covering indexes for the counters (comments/stats.py): index scans, not a million rows
             models.Index(fields=['is_shadowed', 'is_ufo'], name='comment_shadowed_ufo'),
