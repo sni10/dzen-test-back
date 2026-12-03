@@ -9,7 +9,7 @@ from accounts.models import User
 from comments.container import search_index
 from comments.markup import CommentMarkup
 from comments.models import Comment
-from comments.search import document, visibility_filter
+from comments.search import SearchResult, document, visibility_filter
 from comments.services import Author, CommentService, NewComment
 from comments.tasks import index_comments
 from comments.viewer import Viewer
@@ -170,6 +170,20 @@ class SearchGraphQLTests(ElasticsearchTestCase):
         Comment.objects.filter(pk=comment.pk).update(is_shadowed=True)  # not re-indexed yet
 
         self.assertEqual(self.search('stale')['data']['search']['items'], [])
+
+    def test_no_more_pages_than_elasticsearch_can_page_through(self):
+        comment = make_comment(text='popular word')
+        self.index(comment)
+        query = 'query($q: String!, $p: Int!) { search(query: $q, page: $p) { pageCount } }'
+
+        def search(page, total=10**6):
+            found = SearchResult([comment.pk], {}, total)
+            with mock.patch.object(type(search_index()), 'search', return_value=found):
+                return self.client.post(reverse('graphql'), {'query': query, 'variables': {'q': 'popular', 'p': page}},
+                                        content_type='application/json').json()
+
+        self.assertEqual(search(1)['data']['search']['pageCount'], 400)  # not 40 000: the last one would fail
+        self.assertIn('first 400 pages', search(401)['errors'][0]['message'])
 
     def test_bad_queries(self):
         self.assertEqual(self.search('   ')['errors'][0]['message'], 'Type something to search for')
