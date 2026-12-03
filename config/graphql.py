@@ -4,6 +4,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 
+import orjson
 import strawberry
 from asgiref.sync import sync_to_async
 from cross_web import HTTPException  # what Strawberry turns into an HTTP error response
@@ -152,6 +153,9 @@ class GraphQLView(AsyncGraphQLView):
         finally:
             del self.computing[cache_key]
             computing.set_result(answer)
+
+    def encode_json(self, data):
+        return orjson.dumps(data)  # several times faster than json.dumps on the large feed answers
 
     def decode_json(self, data):
         # A body that is not UTF-8 (a Windows console sending cp1251) is the client's error: 400, not 500

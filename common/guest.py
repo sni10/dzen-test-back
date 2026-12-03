@@ -73,7 +73,7 @@ def forget_guest(response) -> None:
 
 
 def client_ip(request) -> str | None:
-    """uvicorn --proxy-headers already puts the real client address (from Caddy's X-Forwarded-For) here."""
+    """config/asgi.py already puts the real client address (from Caddy's X-Forwarded-For) here."""
     return request.META.get('REMOTE_ADDR') or None
 
 

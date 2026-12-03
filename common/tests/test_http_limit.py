@@ -47,7 +47,7 @@ class QueuedDisconnectTests(IsolatedAsyncioTestCase):
         sent = []
 
         async def receive():
-            return {'type': 'http.disconnect'}  # what uvicorn answers once the client is gone
+            return {'type': 'http.disconnect'}  # what the server answers once the client is gone
 
         async def send(message):
             sent.append(message)

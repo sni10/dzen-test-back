@@ -36,7 +36,7 @@ class CommentsConsumer(AsyncJsonWebsocketConsumer):
     counted_ip: str | None = None
 
     async def connect(self):
-        ip = (self.scope.get('client') or ('',))[0]  # the real one: uvicorn --proxy-headers, behind Caddy
+        ip = (self.scope.get('client') or ('',))[0]  # the real one: from X-Forwarded-For (config/asgi.py), behind Caddy
         if open_by_ip.total() >= MAX_SOCKETS or open_by_ip[ip] >= MAX_PER_IP:
             await self.close()  # before accept: the handshake is refused
             return

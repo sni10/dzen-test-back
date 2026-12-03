@@ -1,4 +1,4 @@
-"""ASGI entry point (uvicorn): HTTP goes to Django, WebSocket to Channels."""
+"""ASGI entry point (granian): HTTP goes to Django, WebSocket to Channels."""
 import asyncio
 import os
 
@@ -12,6 +12,7 @@ from channels.routing import ProtocolTypeRouter, URLRouter  # noqa: E402
 from channels.security.websocket import AllowedHostsOriginValidator  # noqa: E402
 from channels.sessions import CookieMiddleware  # noqa: E402
 from django.urls import path  # noqa: E402
+from granian.utils.proxies import wrap_asgi_with_proxy_headers  # noqa: E402
 
 from comments.consumers import CommentsConsumer  # noqa: E402
 
@@ -41,9 +42,18 @@ class HttpLimit:
             self.slots.release()
 
 
-application = ProtocolTypeRouter({
+routes = ProtocolTypeRouter({
     'http': HttpLimit(django_application, limit=int(os.environ.get('HTTP_CONCURRENCY', 10)), wait=10),
     # Origin must be one of ALLOWED_HOSTS: another site cannot open a socket with the visitor's cookies.
     # Identity: the JWT in ?token= or the guest cookie (no session auth, as for the API).
     'websocket': AllowedHostsOriginValidator(CookieMiddleware(URLRouter(websocket_urlpatterns))),
 })
+
+# The visitor's address from Caddy's X-Forwarded-For (rate limits and socket caps are per IP). Port 8000 is reachable
+# only by Caddy (not published in production), so the header is trusted from anyone who reaches it
+proxied = wrap_asgi_with_proxy_headers(routes, trusted_hosts='*')
+
+
+async def application(scope, receive, send):
+    # granian's wrapper is a plain function returning a coroutine; ASGI tools would take it for an old ASGI 2 app
+    await proxied(scope, receive, send)

@@ -12,14 +12,15 @@ dependencies = [
     "djangorestframework>=3.18.3",
     "djangorestframework-simplejwt>=5.5.1",
     "drf-spectacular>=0.30.0",
+    "granian[uvloop]>=2.8.9",
     "nh3>=0.3.8",
+    "orjson>=3.13.0",
     "pillow>=13.0.0",
     "psycopg[binary,pool]>=3.3.9",
     "pydantic-settings>=2.16.3",
     "redis>=8.2.0",
     "servestatic>=4.5.1",
     "strawberry-graphql>=0.341.3",
-    "uvicorn[standard]>=0.54.0",
 ]
 
 [tool.uv]
@@ -56,4 +57,5 @@ dev = [
 ]
 loadtest = [
     "locust>=2.47",
+    "websockets>=17.4",
 ]

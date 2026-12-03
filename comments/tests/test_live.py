@@ -118,10 +118,12 @@ class WebSocketTests(TransactionTestCase):
 
     # The origin validator reads ALLOWED_HOSTS once, when config.asgi is imported; during tests Django always
     # allows 'testserver' (a local .env may allow more, CI does not)
-    async def connect(self, origin='http://testserver', guest_key=None):
+    async def connect(self, origin='http://testserver', guest_key=None, ip=None):
         headers = [(b'origin', origin.encode())]
         if guest_key:
             headers.append((b'cookie', f'{COOKIE_NAME}={guest_key}'.encode()))
+        if ip:
+            headers.append((b'x-forwarded-for', ip.encode()))  # as Caddy sends it
         communicator = WebsocketCommunicator(application, '/ws/comments/', headers=headers)
         connected, _ = await communicator.connect()
         return communicator, connected
@@ -196,6 +198,16 @@ class WebSocketTests(TransactionTestCase):
             await second.disconnect()
             await again.disconnect()
             self.assertEqual(consumers.open_by_ip.total(), 0)
+
+    async def test_the_cap_counts_the_visitor_ip_from_the_proxy(self):
+        from collections import Counter
+
+        from comments import consumers
+
+        with mock.patch.object(consumers, 'open_by_ip', Counter()):
+            communicator, _ = await self.connect(ip='203.0.113.9')
+            self.assertEqual(consumers.open_by_ip['203.0.113.9'], 1)
+            await communicator.disconnect()
 
     async def test_messages_from_the_client_are_ignored(self):
         communicator, _ = await self.connect()

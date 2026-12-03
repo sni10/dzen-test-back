@@ -57,7 +57,7 @@ services:
       default:
       edge:
         aliases: [dzen-app]
-    # 4 uvicorn processes (WEB_CONCURRENCY): ~0.4 GB idle, ~0.6 GB under 300 visitors, + up to ~120 MB of sockets
+    # 4 granian processes (WEB_CONCURRENCY): ~0.4 GB idle, ~0.6 GB under 300 visitors, + up to ~120 MB of sockets
     mem_limit: 768m
 
   worker:
