@@ -19,8 +19,9 @@ ALLOWED_HOSTS = ENV.django.allowed_hosts
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = not DEBUG
 
-# Feed and thread answers shared by visitors who are not signed in (config/graphql.py), seconds; 0 = off
-GRAPHQL_SHARED_CACHE_SECONDS = 10
+# Feed and thread answers shared by visitors who are not signed in (config/graphql.py), seconds; 0 = off.
+# Also how late a new comment may show up in a freshly loaded feed
+GRAPHQL_SHARED_CACHE_SECONDS = 1
 
 # Tests create many users: a fast hasher instead of the deliberately slow PBKDF2 (never used outside tests).
 # The shared answer cache is off: tests check fresh answers right after changes (the cache has its own tests)

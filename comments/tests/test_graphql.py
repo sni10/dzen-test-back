@@ -289,15 +289,22 @@ class SharedAnswerCacheTests(GraphQLTestCase):
         Comment.objects.filter(pk=self.comment.pk).update(text='changed')  # no signal: the cache cannot know
         self.assertEqual(self.texts(), ['first'])
 
-    def test_a_new_comment_drops_the_shared_answers(self):
+    def test_a_new_comment_waits_for_the_answer_to_expire(self):
         self.texts()
-        make_comment(text='second')
-        self.assertEqual(self.texts(), ['second', 'first'])
+        make_comment(text='second')  # at 12 a second, dropping on each one recomputed every answer all the time
+        self.assertEqual(self.texts(), ['first'])
 
-    def test_a_shadowed_comment_keeps_the_shared_answers(self):
+    def test_a_change_drops_the_shared_answers(self):
+        self.texts()
+        self.comment.text = 'changed'
+        self.comment.save()  # e.g. moderation
+        self.assertEqual(self.texts(), ['changed'])
+
+    def test_a_change_to_a_shadowed_comment_keeps_the_shared_answers(self):
+        spam = make_comment(text='spam', is_shadowed=True, guest_key=uuid.uuid4())
         self.texts()
         Comment.objects.filter(pk=self.comment.pk).update(text='changed')  # shows only if the cache is dropped
-        make_comment(text='spam', is_shadowed=True, guest_key=uuid.uuid4())
+        spam.save()
         self.assertEqual(self.texts(), ['first'])
 
     def test_a_guest_with_own_hidden_comments_gets_a_fresh_answer(self):

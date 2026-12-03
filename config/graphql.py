@@ -112,7 +112,12 @@ async def sees_own_hidden(request: HttpRequest) -> bool:
 
 @receiver([post_save, post_delete], sender=Comment, dispatch_uid='graphql-shared-comment')
 @receiver([post_save, post_delete], sender=Attachment, dispatch_uid='graphql-shared-attachment')
-def drop_shared_answers(sender, instance, **kwargs):
+def drop_shared_answers(sender, instance, created=False, **kwargs):
+    # A new comment does not drop them: at 12 comments a second every answer was recomputed all the time. The
+    # answers live GRAPHQL_SHARED_CACHE_SECONDS (1 s), so a new comment is in the feed within a second (open pages
+    # get it at once over the live socket). Changes and deletions (moderation) still drop them at once.
+    if created:
+        return
     # A shadowed comment is in no shared answer (shadowing itself is a queryset.update, no signal here): a banned
     # spammer posting every second must not empty the cache for everyone
     if sender is Comment and instance.is_shadowed:
