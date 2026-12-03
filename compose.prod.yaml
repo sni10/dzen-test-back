@@ -10,34 +10,30 @@ x-backend: &backend
   env_file: .env
   environment:
     DB_HOST: db
-    DB_PORT: "3306"
+    DB_PORT: "5432"
     REDIS_URL: redis://redis:6379/0
-    ELASTICSEARCH_URL: http://elasticsearch:9200
   volumes:
     - media:/app/media
   restart: unless-stopped
 
 services:
   db:
-    image: mysql:8.4
+    image: postgres:18-alpine
     environment:
-      MYSQL_DATABASE: ${DB_NAME}
-      MYSQL_USER: ${DB_USER}
-      MYSQL_PASSWORD: ${DB_PASSWORD}
-      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
-    command:
-      - --character-set-server=utf8mb4
-      - --collation-server=utf8mb4_unicode_ci
-      - --innodb-buffer-pool-size=256M  # the default 128M is small, the whole box has 4 GB
-      - --performance-schema=OFF        # saves ~200 MB
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      # Linguistic order (ICU): "alice" next to "Alice", not after every capital letter as in the C locale
+      POSTGRES_INITDB_ARGS: --locale-provider=icu --icu-locale=und
+    command: ["postgres", "-c", "shared_buffers=256MB"]  # the default 128 MB is small, the whole box has 4 GB
     volumes:
-      - mysqldata:/var/lib/mysql
+      - pgdata:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$${MYSQL_ROOT_PASSWORD} --silent"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 20
-    mem_limit: 700m  # 620 MB at peak (prod-like load test, 300 visitors)
+    mem_limit: 700m
     restart: unless-stopped
 
   redis:
@@ -50,32 +46,12 @@ services:
     mem_limit: 128m
     restart: unless-stopped
 
-  elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.1
-    environment:
-      discovery.type: single-node
-      xpack.security.enabled: "false"  # not published: reachable only inside the compose network
-      ES_JAVA_OPTS: -Xms512m -Xmx512m
-    volumes:
-      - esdata:/usr/share/elasticsearch/data
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fs 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s'"]
-      interval: 15s
-      timeout: 10s
-      retries: 20
-    # The 512 MB heap plus the JVM's own memory and Lucene's mapped files take ~0.9 GB right after start:
-    # 1 GB left no headroom for indexing under load; 960 MB at peak in the prod-like load test
-    mem_limit: 1280m
-    restart: unless-stopped
-
   app:
     <<: *backend
     depends_on:
       db:
         condition: service_healthy
       redis:
-        condition: service_healthy
-      elasticsearch:
         condition: service_healthy
     networks:
       default:
@@ -88,9 +64,8 @@ services:
     <<: *backend
     environment:
       DB_HOST: db
-      DB_PORT: "3306"
+      DB_PORT: "5432"
       REDIS_URL: redis://redis:6379/0
-      ELASTICSEARCH_URL: http://elasticsearch:9200
       RUN_MIGRATIONS: "0"
     command: ["celery", "-A", "config", "worker", "--loglevel", "info", "--concurrency", "2"]
     healthcheck:  # answers only when connected to the broker; the image's own check probes HTTP
@@ -114,8 +89,7 @@ services:
     restart: unless-stopped
 
 volumes:
-  mysqldata:
-  esdata:
+  pgdata:
   media:
     name: dzen_media  # fixed name: the gallery's Caddy mounts it
 

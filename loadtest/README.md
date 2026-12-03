@@ -8,8 +8,7 @@
 
 ```bash
 docker compose -f compose.yaml -f loadtest/compose.prod-like.yaml up -d --build
-docker compose exec app python manage.py seed      # 1 млн комментариев (~1,5 мин)
-docker compose exec app python manage.py reindex   # поиск (~1,5 мин)
+docker compose exec app python manage.py seed      # 1 млн комментариев (~6 мин: база сразу строит поисковые векторы)
 WRITERS=200 uv run --group loadtest locust -f loadtest/locustfile.py --host http://127.0.0.1:8080 --headless -u 500 -r 100 -t 2m   # WRITERS: по умолчанию 80
 docker compose exec app python manage.py seed --clear   # после: убрать тестовые данные
 ```
@@ -17,6 +16,9 @@ docker compose exec app python manage.py seed --clear   # после: убрат
 Посетитель — как вкладка SPA: свой IP (`X-Forwarded-For`, его пропускает только локальный Caddy) и открытый WebSocket `/ws/comments/`. Читатели с паузой 1–4 с открывают ленту, ветки, поиск, статистику. Писатели (`WRITERS`, из общего числа посетителей) пишут комментарий с CAPTCHA 9 раз в минуту (боевой лимит — 10 на IP); ответ CAPTCHA читается из локального Redis.
 
 ## Результат
+
+> Замер ниже — до переезда на PostgreSQL (ветка `main-performance`, план — [PERFORMANCE.md](PERFORMANCE.md)):
+> MySQL, Elasticsearch и RabbitMQ.
 
 02.12.2026, 1 млн комментариев в базе, 2 мин на ступень, лимиты по IP включены. Сервер приложения — 4 ядра:
 либо всё на нём, либо MySQL, Elasticsearch, RabbitMQ и Redis на отдельных серверах

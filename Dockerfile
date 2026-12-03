@@ -1,4 +1,4 @@
-# Build stage: mysqlclient has no Linux wheels, it compiles against the MariaDB/MySQL client headers
+# Build stage: dependencies into a venv (psycopg-binary brings its own libpq: no compiler, no client headers)
 FROM python:3.14-slim AS build
 
 COPY --from=ghcr.io/astral-sh/uv:0.12.1 /uv /bin/uv
@@ -7,21 +7,13 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends build-essential pkg-config default-libmysqlclient-dev \
-    && rm -rf /var/lib/apt/lists/*
-
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 
 
-# Runtime stage: only the client library, no compiler
+# Runtime stage: the venv and the code
 FROM python:3.14-slim
-
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends libmariadb3 \
-    && rm -rf /var/lib/apt/lists/*
 
 ENV PYTHONUNBUFFERED=1 \
     PATH="/app/.venv/bin:$PATH"

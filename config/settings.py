@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'django.contrib.postgres',
     'rest_framework',
     'rest_framework_simplejwt.token_blacklist',
     'drf_spectacular',
@@ -87,17 +88,16 @@ WSGI_APPLICATION = 'config.wsgi.application'
 
 DATABASES = {
     'default': {
-        'ENGINE': 'django.db.backends.mysql',
+        'ENGINE': 'django.db.backends.postgresql',
         'NAME': ENV.db.name,
         'USER': ENV.db.user,
         'PASSWORD': ENV.db.password.get_secret_value(),
         'HOST': ENV.db.host,
         'PORT': ENV.db.port,
-        'OPTIONS': {
-            'charset': 'utf8mb4',
-            'init_command': "SET sql_mode='STRICT_TRANS_TABLES'",
-        },
-        'TEST': {'CHARSET': 'utf8mb4', 'COLLATION': 'utf8mb4_unicode_ci'},
+        # A pool per process: a request takes a ready connection instead of opening one (MySQL had no pool in
+        # Django). max_size covers the HTTP slots (HTTP_CONCURRENCY, 10) plus the WebSocket handlers; 4 processes
+        # x 20 stay under Postgres' max_connections=100. A request waits up to `timeout` s for a free connection
+        'OPTIONS': {'pool': {'min_size': 2, 'max_size': 20, 'timeout': 10}},
     }
 }
 
@@ -192,8 +192,6 @@ SIMPLE_JWT = {
     'UPDATE_LAST_LOGIN': True,
 }
 
-ELASTICSEARCH_URL = ENV.elasticsearch.url
-ELASTICSEARCH_INDEX = ENV.elasticsearch.index
 
 CAPTCHA_LENGTH = 5
 CAPTCHA_TTL = 300  # seconds; each CAPTCHA is also single-use

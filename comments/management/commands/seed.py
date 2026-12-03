@@ -1,6 +1,6 @@
 """Fill the database with generated comments for the load test (1 000 000 by default).
 
-Plain multi-row INSERTs with explicit ids, not the ORM: a million model instances would take far longer and
+Plain INSERTs in batches with explicit ids, not the ORM: a million model instances would take far longer and
 `auto_now_add` would stamp them all with the same moment. The tree is planned first (who replies to whom),
 so `root`, `depth` and `replies_count` are written right away and need no second pass.
 Seeded rows carry the user agent `seed` (load-test posts `seed (locust)`): `--clear` removes them, nothing else.
@@ -38,9 +38,9 @@ class Command(BaseCommand):
     def handle(self, *args, count, top_share, clear, **options):
         if clear:
             with connection.cursor() as cursor:
-                # The load test posts as `seed (locust)`; the deepest first: the foreign keys have no ON DELETE
-                cursor.execute(f'DELETE FROM {Comment._meta.db_table} WHERE user_agent LIKE %s ORDER BY depth DESC',
-                               [f'{SEED_AGENT}%'])
+                # The load test posts as `seed (locust)`. One statement: Django's foreign keys in Postgres are
+                # checked at the end of it (DEFERRABLE), so replies and parents go together
+                cursor.execute(f'DELETE FROM {Comment._meta.db_table} WHERE user_agent LIKE %s', [f'{SEED_AGENT}%'])
                 self.stdout.write(self.style.SUCCESS(f'Deleted {cursor.rowcount} seeded comments'))
             stats.invalidate()
             return
@@ -89,11 +89,12 @@ class Command(BaseCommand):
                         SEED_AGENT,
                         end - step * (count - i),
                     ))
-                cursor.executemany(sql, rows)  # mysqlclient sends one multi-row INSERT per batch
+                cursor.executemany(sql, rows)  # psycopg pipelines the batch: one round trip, not 5000
                 if (start // BATCH) % 20 == 0:
                     self.stdout.write(f'  {start + len(rows):,} / {count:,}')
+            # The ids were given explicitly: move the id sequence past them, or the next comment gets id 1
+            cursor.execute(f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), (SELECT max(id) FROM {table}))")
 
         stats.invalidate()
         self.stdout.write(self.style.SUCCESS(
-            f'Seeded {count:,} comments (ids {first_id}..{first_id + count - 1}). '
-            'For search over them: manage.py reindex'))
+            f'Seeded {count:,} comments (ids {first_id}..{first_id + count - 1}).'))

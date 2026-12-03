@@ -5,20 +5,19 @@
 # Services for queues, search etc. are added together with the features that use them.
 services:
   db:
-    image: mysql:8.4
+    image: postgres:18-alpine
     environment:
-      MYSQL_DATABASE: ${DB_NAME}
-      MYSQL_USER: ${DB_USER}
-      MYSQL_PASSWORD: ${DB_PASSWORD}
-      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
-    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}  # the owner: may create test_<DB_NAME> for `manage.py test`
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      # Linguistic order (ICU): "alice" next to "Alice", not after every capital letter as in the C locale
+      POSTGRES_INITDB_ARGS: --locale-provider=icu --icu-locale=und
     ports:
-      - "127.0.0.1:3307:3306"  # `uv run` on the host and MySQL Workbench connect here
+      - "127.0.0.1:5433:5432"  # `uv run` on the host connects here
     volumes:
-      - mysqldata:/var/lib/mysql
-      - ./docker/mysql-init:/docker-entrypoint-initdb.d:ro
+      - pgdata:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$${MYSQL_ROOT_PASSWORD} --silent"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -35,32 +34,14 @@ services:
       retries: 10
     restart: unless-stopped
 
-  elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.1
-    environment:
-      discovery.type: single-node
-      xpack.security.enabled: "false"  # reachable only inside the compose network (and 127.0.0.1)
-      ES_JAVA_OPTS: -Xms512m -Xmx512m
-    ports:
-      - "127.0.0.1:9201:9200"  # `uv run` on the host
-    volumes:
-      - esdata:/usr/share/elasticsearch/data
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fs 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s'"]
-      interval: 10s
-      timeout: 10s
-      retries: 20
-    restart: unless-stopped
-
   app:
     build: .
     env_file: .env
     environment:
       # .env holds the values for `uv run` on the host; inside the network these differ
       DB_HOST: db
-      DB_PORT: "3306"
+      DB_PORT: "5432"
       REDIS_URL: redis://redis:6379/0
-      ELASTICSEARCH_URL: http://elasticsearch:9200
     volumes:
       - media:/app/media
     ports:
@@ -78,9 +59,8 @@ services:
     env_file: .env
     environment:
       DB_HOST: db
-      DB_PORT: "3306"
+      DB_PORT: "5432"
       REDIS_URL: redis://redis:6379/0
-      ELASTICSEARCH_URL: http://elasticsearch:9200
       RUN_MIGRATIONS: "0"
     command: ["celery", "-A", "config", "worker", "--loglevel", "info", "--concurrency", "2"]
     volumes:
@@ -111,6 +91,5 @@ services:
     restart: unless-stopped
 
 volumes:
-  mysqldata:
-  esdata:
+  pgdata:
   media:

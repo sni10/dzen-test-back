@@ -1,4 +1,4 @@
-# Push and pull request to main/dev: commit messages (Conventional Commits) + tests on MySQL.
+# Push and pull request to main/dev: commit messages (Conventional Commits) + tests on PostgreSQL.
 # Push to main only, after green tests: semantic release (tag vX.Y.Z + GitHub Release, if commits warrant one)
 # and the image ghcr.io/<owner>/<repo>:<commit sha> (+ :vX.Y.Z when a release was made).
 name: ci
@@ -37,24 +37,16 @@ jobs:
     runs-on: ubuntu-latest
     services:
       db:
-        image: mysql:8.4
+        image: postgres:18-alpine
         env:
-          MYSQL_DATABASE: dzen
-          MYSQL_ROOT_PASSWORD: ci
-        ports: ['3306:3306']
+          POSTGRES_DB: dzen
+          POSTGRES_USER: dzen
+          POSTGRES_PASSWORD: ci
+          POSTGRES_INITDB_ARGS: --locale-provider=icu --icu-locale=und
+        ports: ['5432:5432']
         options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pci --silent"
+          --health-cmd "pg_isready -U dzen -d dzen"
           --health-interval 5s --health-timeout 5s --health-retries 20
-      elasticsearch:
-        image: docker.elastic.co/elasticsearch/elasticsearch:9.5.1
-        env:
-          discovery.type: single-node
-          xpack.security.enabled: 'false'
-          ES_JAVA_OPTS: -Xms512m -Xmx512m
-        ports: ['9200:9200']
-        options: >-
-          --health-cmd "curl -fs 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s'"
-          --health-interval 10s --health-timeout 10s --health-retries 20
       redis:
         image: redis:8-alpine
         ports: ['6379:6379']
@@ -65,19 +57,17 @@ jobs:
       DJANGO_SECRET_KEY: ci-only-secret-key-used-for-tests-0123456789abcdefghij
       DJANGO_DEBUG: 'true'
       DB_NAME: dzen
-      DB_USER: root  # creates test_dzen
+      DB_USER: dzen  # the owner: creates test_dzen
       DB_PASSWORD: ci
       DB_HOST: 127.0.0.1
-      DB_PORT: '3306'
+      DB_PORT: '5432'
       REDIS_URL: redis://127.0.0.1:6379/0
-      ELASTICSEARCH_URL: http://127.0.0.1:9200
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.2.0  # no floating major tag upstream
         with:
           python-version: '3.14'
           enable-cache: true
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libmysqlclient-dev pkg-config
       - run: uv sync --locked
       - run: uv run python manage.py makemigrations --check --dry-run
       - name: Tests with coverage (JUnit report -> reports/junit.xml)

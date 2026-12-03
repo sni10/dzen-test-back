@@ -8,7 +8,7 @@ from asgiref.sync import sync_to_async
 from graphql import GraphQLError
 
 from comments.models import Comment
-from comments.search import PAGE_SIZE as SEARCH_PAGE_SIZE
+from comments.search import PAGE_SIZE as SEARCH_PAGE_SIZE, search as find_comments
 from comments.stats import stats_for, top_level_count
 from comments.viewer import Viewer
 
@@ -83,17 +83,9 @@ MAX_QUERY_LENGTH = 200
 
 
 def _search(viewer: Viewer, query: str, page: int) -> SearchPage:
-    from comments.container import search_index
-
-    try:
-        found = search_index().search(query, viewer, page)
-    except Exception as error:  # the database keeps working when the search cluster does not
-        raise GraphQLError('Search is unavailable, try again later',
-                           extensions={'code': 'SEARCH_UNAVAILABLE'}) from error
-    # Load from the database in the index's order, through the same visibility rule as everything else
-    comments = Comment.objects.visible_to(viewer).in_bulk(found.ids)
-    items = [SearchHit(comment=CommentType.from_model(comments[pk]), highlight=found.highlights.get(pk))
-             for pk in found.ids if pk in comments]
+    found = find_comments(query, viewer, page)
+    items = [SearchHit(comment=CommentType.from_model(comment), highlight=found.highlights.get(comment.pk))
+             for comment in found.comments]
     return SearchPage(items=items, total_count=found.total, page=page,
                       page_count=max(1, math.ceil(found.total / SEARCH_PAGE_SIZE)))
 

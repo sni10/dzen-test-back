@@ -3,7 +3,6 @@
 Counters stay honest after every change: replies_count of parents and scores of comments the author voted on
 are recounted, so no number gives a hidden comment or a shadowed vote away.
 """
-from collections.abc import Callable
 
 from django.db import transaction
 from django.db.models import Sum
@@ -37,7 +36,7 @@ def author_comments(ban: ShadowBan):
 
 
 def recount_replies(parent_ids) -> None:
-    """replies_count counts visible replies only. A loop: MySQL cannot update a table from a subquery on itself."""
+    """replies_count counts visible replies only. One small UPDATE per parent."""
     for parent_id in set(parent_ids) - {None}:
         visible = Comment.objects.filter(parent_id=parent_id, is_shadowed=False).count()
         Comment.objects.filter(pk=parent_id).update(replies_count=visible)
@@ -52,9 +51,8 @@ def recount_scores(comment_ids) -> None:
 
 
 class ModerationService:
-    def __init__(self, notifier: Notifier, index_comments: Callable[[list[int]], None] = lambda ids: None):
+    def __init__(self, notifier: Notifier):
         self.notifier = notifier
-        self.index_comments = index_comments  # queues search re-indexing (visibility changed)
 
     def _log(self, moderator: User, kind: str, **fields) -> None:
         ModerationAction.objects.create(moderator=moderator, kind=kind, **fields)
@@ -114,7 +112,6 @@ class ModerationService:
                 recount_scores(CommentVote.objects.filter(user=author).values_list('comment_id', flat=True))
             if hide_past:
                 changed = self._set_shadowed(author_comments(ban), True)
-                transaction.on_commit(lambda: self.index_comments(changed))
             self._log(moderator, ModerationAction.Kind.SHADOWBAN, comment=comment, shadow_ban=ban, reason=reason)
             transaction.on_commit(stats.invalidate)
         ban.changed_comment_ids = changed
@@ -135,7 +132,6 @@ class ModerationService:
                 User.objects.filter(pk=ban.user_id).update(is_shadowbanned=False)
                 recount_scores(CommentVote.objects.filter(user_id=ban.user_id).values_list('comment_id', flat=True))
             changed = self._set_shadowed(author_comments(ban), False)
-            transaction.on_commit(lambda: self.index_comments(changed))
             self._log(moderator, ModerationAction.Kind.UNBAN, shadow_ban=ban)
             transaction.on_commit(stats.invalidate)
         ban.changed_comment_ids = changed
@@ -152,4 +148,3 @@ class ModerationService:
     def _after_commit(self, comment: Comment) -> None:
         transaction.on_commit(stats.invalidate)
         transaction.on_commit(lambda: self.notifier.comment_updated(comment))
-        transaction.on_commit(lambda: self.index_comments([comment.pk]))

@@ -57,3 +57,9 @@ class CommentQuerySet(models.QuerySet):
     def thread(self, root_id: int):
         """The whole branch under a top-level comment (root included), oldest first; the tree is built in code."""
         return self.filter(Q(pk=root_id) | Q(root_id=root_id)).order_by('created_at', 'id')
+
+
+class CommentManager(models.Manager.from_queryset(CommentQuerySet)):
+    def get_queryset(self):
+        # The search vector (as large as the text) is only filtered on: never fetched with the rows
+        return super().get_queryset().defer('search')

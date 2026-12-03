@@ -11,17 +11,16 @@
 [![Django](https://img.shields.io/badge/django-6.1-092E20?logo=django&logoColor=white)](https://www.djangoproject.com/)
 [![DRF](https://img.shields.io/badge/drf-3.18-A30000)](https://www.django-rest-framework.org/)
 [![Strawberry GraphQL](https://img.shields.io/badge/strawberry_graphql-0.341-E10098?logo=graphql&logoColor=white)](https://strawberry.rocks/)
-[![MySQL](https://img.shields.io/badge/mysql-8.4-4479A1?logo=mysql&logoColor=white)](https://www.mysql.com/)
+[![PostgreSQL](https://img.shields.io/badge/postgresql-18-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![Redis](https://img.shields.io/badge/redis-8-DC382D?logo=redis&logoColor=white)](https://redis.io/)
 [![Celery](https://img.shields.io/badge/celery-5.7-37814A?logo=celery&logoColor=white)](https://docs.celeryq.dev/)
-[![Elasticsearch](https://img.shields.io/badge/elasticsearch-9.5-005571?logo=elasticsearch&logoColor=white)](https://www.elastic.co/elasticsearch)
 [![uv](https://img.shields.io/badge/uv-managed-DE5FE9?logo=uv&logoColor=white)](https://docs.astral.sh/uv/)
 
 Бэкенд «SPA-комментарии»: древовидные комментарии с CAPTCHA, вложения, обновления
 в реальном времени по WebSocket, модерация, поиск.
 
-Стек: Python 3.14, Django 6, DRF, Strawberry GraphQL, Channels (WebSocket), MySQL 8.4, Redis,
-Celery (брокер — Redis), Elasticsearch, JWT, Caddy, Docker.
+Стек: Python 3.14, Django 6, DRF, Strawberry GraphQL, Channels (WebSocket), PostgreSQL 18
+(и полнотекстовый поиск), Redis, Celery (брокер — Redis), JWT, Caddy, Docker.
 Фронтенд: [dzen-test-front](https://github.com/sni10/dzen-test-front) (Vue 3).
 
 > В работе.
@@ -35,7 +34,7 @@ Celery (брокер — Redis), Elasticsearch, JWT, Caddy, Docker.
 | REST API: схема OpenAPI | https://comments.185-233-44-60.sslip.io/api/schema/ |
 | GraphQL (в браузере — GraphiQL) | https://comments.185-233-44-60.sslip.io/graphql |
 | GraphQL-схема | [schema.graphql](schema.graphql) |
-| Схема БД (MySQL) | [db/schema.sql](db/schema.sql), модель MySQL Workbench — [db/schema.mwb](db/schema.mwb) |
+| Схема БД (PostgreSQL) | [db/schema.sql](db/schema.sql) |
 | Состояние сервиса | https://comments.185-233-44-60.sslip.io/api/health/ |
 | Нагрузочный тест | [loadtest/README.md](loadtest/README.md) |
 
@@ -80,17 +79,17 @@ curl -s -c jar -b jar https://comments.185-233-44-60.sslip.io/api/comments/ \
 
 ## Схема БД
 
-MySQL 8.4, InnoDB, utf8mb4. Полная схема со всеми индексами — [db/schema.sql](db/schema.sql), модель
-MySQL Workbench — [db/schema.mwb](db/schema.mwb).
+PostgreSQL 18, сортировка строк по ICU (без учёта регистра, как ждёт лента). Полная схема со всеми индексами —
+[db/schema.sql](db/schema.sql).
 
-EER-диаграмма из MySQL Workbench (все таблицы, включая служебные таблицы Django):
+Диаграмма таблиц (включая служебные таблицы Django; снята до переезда с MySQL, таблицы и связи те же):
 
-![Схема БД из MySQL Workbench](db/schema.svg)
+![Схема БД](db/schema.svg)
 
 Та же диаграмма в PNG — [db/schema.png](db/schema.png).
 
 Индексы ленты — под каждую сортировку: `(parent_id, created_at | user_name | email, id, is_shadowed)`; ветка
-читается по `(root_id, created_at, id)`. Почему так — в [отчёте нагрузочного теста](loadtest/README.md).
+читается по `(root_id, created_at, id)`; поиск — GIN-индекс по колонке `search`. Почему так — в [отчёте нагрузочного теста](loadtest/README.md).
 
 ## Локальный запуск (Docker)
 
@@ -120,19 +119,19 @@ docker compose up --build
 
 Администратор: `docker compose exec app python manage.py createsuperuser`.
 
-**Поиск** (GraphQL `search(query)`, словоформы русского и английского, подсветка совпадений) работает на
-Elasticsearch. Новые и отмодерированные комментарии индексирует воркер; полностью (пере)построить индекс —
-на новом сервере или после изменения маппинга: `docker compose exec app python manage.py reindex`.
+**Поиск** (GraphQL `search(query)`, словоформы русского и английского, подсветка совпадений, новые сверху) —
+полнотекстовый поиск PostgreSQL. Колонка `search` (`tsvector`: основы слов текста и имя автора) вычисляется
+самой базой при каждом сохранении, поэтому новый или отмодерированный комментарий ищется сразу.
 
 **Нагрузочный тест** (локально на миллионе комментариев и на проде) — как запустить и результаты:
 [loadtest/README.md](loadtest/README.md).
 
-MySQL доступен на `127.0.0.1:3307` (пользователь и пароль из `.env`).
+PostgreSQL доступен на `127.0.0.1:5433` (пользователь и пароль из `.env`).
 
 ## Git и релизы
 
 - `main` — релизы, `dev` — интеграция, `feature/*` / `fix/*` — рабочие ветки, сливаются в `dev` через pull request.
 - Сообщения коммитов — по [Conventional Commits](https://www.conventionalcommits.org/) (проверяется в CI).
-- CI (`.github/workflows/ci.yml`): проверка коммитов и тесты на MySQL для каждого push и pull request в
+- CI (`.github/workflows/ci.yml`): проверка коммитов и тесты на PostgreSQL для каждого push и pull request в
   `main`/`dev`; при push в `main` — автоматический семантический тег `vX.Y.Z`, GitHub Release и Docker-образ
   `ghcr.io/sni10/dzen-test-back:<sha>` / `:vX.Y.Z`.

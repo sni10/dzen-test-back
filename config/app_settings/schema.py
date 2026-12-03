@@ -53,7 +53,7 @@ class DjangoSettings(Section):
 
 
 class DatabaseSettings(Section):
-    """MySQL 8.4. The test database (`test_<name>`) is created by the same user, so it needs CREATE rights."""
+    """PostgreSQL 18. The test database (`test_<name>`) is created by the same user, so it needs CREATE rights."""
 
     model_config = SettingsConfigDict(env_prefix='DB_')
 
@@ -61,7 +61,7 @@ class DatabaseSettings(Section):
     user: str
     password: SecretStr
     host: str = 'db'  # the compose service
-    port: Port = 3306
+    port: Port = 5432
 
 
 class RedisSettings(Section):
@@ -77,15 +77,6 @@ class RedisSettings(Section):
         if urlsplit(url).scheme not in ('redis', 'rediss'):
             raise ValueError('must be redis://host:port/db')
         return url
-
-
-class ElasticsearchSettings(Section):
-    """Full-text search over comments."""
-
-    model_config = SettingsConfigDict(env_prefix='ELASTICSEARCH_')
-
-    url: str = 'http://elasticsearch:9200'
-    index: str = 'comments'
 
 
 class EmailSettings(Section):
@@ -145,7 +136,6 @@ class AppSettings(BaseModel):
     db: DatabaseSettings
     redis: RedisSettings
     email: EmailSettings
-    elasticsearch: ElasticsearchSettings
     cors: CorsSettings
     static: StaticSettings
     media: MediaSettings

@@ -1,238 +1,577 @@
--- Схема БД проекта (MySQL 8.4, utf8mb4). Снята с базы после всех миграций Django:
---   docker compose exec db sh -c 'mysqldump -u root -p"$MYSQL_ROOT_PASSWORD" --no-data --skip-comments dzen'
--- Источник правды — миграции (*/migrations); этот файл — для просмотра и для MySQL Workbench
--- (File → Import → Reverse Engineer MySQL Create Script…).
+-- Схема БД проекта (PostgreSQL 18). Снята с базы после всех миграций Django:
+--   docker compose exec db pg_dump -U dzen --schema-only --no-owner --no-privileges dzen
+-- Источник правды — миграции (*/migrations); этот файл — для просмотра.
 
--- Таблицы идут по алфавиту, внешние ключи ссылаются вперёд: проверки на время создания отключены
-SET FOREIGN_KEY_CHECKS = 0;
 
-CREATE TABLE `accounts_user` (
-  `id` bigint NOT NULL AUTO_INCREMENT,
-  `password` varchar(128) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `last_login` datetime(6) DEFAULT NULL,
-  `is_superuser` tinyint(1) NOT NULL,
-  `first_name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `last_name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `is_staff` tinyint(1) NOT NULL,
-  `is_active` tinyint(1) NOT NULL,
-  `date_joined` datetime(6) NOT NULL,
-  `username` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `email` varchar(254) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `home_page` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `role` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `is_shadowbanned` tinyint(1) NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `username` (`username`),
-  UNIQUE KEY `email` (`email`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-CREATE TABLE `accounts_user_groups` (
-  `id` bigint NOT NULL AUTO_INCREMENT,
-  `user_id` bigint NOT NULL,
-  `group_id` int NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `accounts_user_groups_user_id_group_id_59c0b32f_uniq` (`user_id`,`group_id`),
-  KEY `accounts_user_groups_group_id_bd11a704_fk_auth_group_id` (`group_id`),
-  CONSTRAINT `accounts_user_groups_group_id_bd11a704_fk_auth_group_id` FOREIGN KEY (`group_id`) REFERENCES `auth_group` (`id`),
-  CONSTRAINT `accounts_user_groups_user_id_52b62117_fk_accounts_user_id` FOREIGN KEY (`user_id`) REFERENCES `accounts_user` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-CREATE TABLE `accounts_user_user_permissions` (
-  `id` bigint NOT NULL AUTO_INCREMENT,
-  `user_id` bigint NOT NULL,
-  `permission_id` int NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `accounts_user_user_permi_user_id_permission_id_2ab516c2_uniq` (`user_id`,`permission_id`),
-  KEY `accounts_user_user_p_permission_id_113bb443_fk_auth_perm` (`permission_id`),
-  CONSTRAINT `accounts_user_user_p_permission_id_113bb443_fk_auth_perm` FOREIGN KEY (`permission_id`) REFERENCES `auth_permission` (`id`),
-  CONSTRAINT `accounts_user_user_p_user_id_e4f0a161_fk_accounts_` FOREIGN KEY (`user_id`) REFERENCES `accounts_user` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-CREATE TABLE `auth_group` (
-  `id` int NOT NULL AUTO_INCREMENT,
-  `name` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `name` (`name`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-CREATE TABLE `auth_group_permissions` (
-  `id` bigint NOT NULL AUTO_INCREMENT,
-  `group_id` int NOT NULL,
-  `permission_id` int NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `auth_group_permissions_group_id_permission_id_0cd325b0_uniq` (`group_id`,`permission_id`),
-  KEY `auth_group_permissio_permission_id_84c5c92e_fk_auth_perm` (`permission_id`),
-  CONSTRAINT `auth_group_permissio_permission_id_84c5c92e_fk_auth_perm` FOREIGN KEY (`permission_id`) REFERENCES `auth_permission` (`id`),
-  CONSTRAINT `auth_group_permissions_group_id_b120cbf9_fk_auth_group_id` FOREIGN KEY (`group_id`) REFERENCES `auth_group` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-CREATE TABLE `auth_permission` (
-  `id` int NOT NULL AUTO_INCREMENT,
-  `name` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `content_type_id` int NOT NULL,
-  `codename` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `auth_permission_content_type_id_codename_01ab375a_uniq` (`content_type_id`,`codename`),
-  CONSTRAINT `auth_permission_content_type_id_2f476e4b_fk_django_co` FOREIGN KEY (`content_type_id`) REFERENCES `django_content_type` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-CREATE TABLE `comments_attachment` (
-  `id` bigint NOT NULL AUTO_INCREMENT,
-  `kind` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `file` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `original_name` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `size` int unsigned NOT NULL,
-  `width` smallint unsigned DEFAULT NULL,
-  `height` smallint unsigned DEFAULT NULL,
-  `status` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `created_at` datetime(6) NOT NULL,
-  `comment_id` bigint NOT NULL,
-  PRIMARY KEY (`id`),
-  KEY `comments_attachment_comment_id_32a4f5b0_fk_comments_comment_id` (`comment_id`),
-  CONSTRAINT `comments_attachment_comment_id_32a4f5b0_fk_comments_comment_id` FOREIGN KEY (`comment_id`) REFERENCES `comments_comment` (`id`),
-  CONSTRAINT `comments_attachment_chk_1` CHECK ((`size` >= 0)),
-  CONSTRAINT `comments_attachment_chk_2` CHECK ((`width` >= 0)),
-  CONSTRAINT `comments_attachment_chk_3` CHECK ((`height` >= 0))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-CREATE TABLE `comments_bookmark` (
-  `id` bigint NOT NULL AUTO_INCREMENT,
-  `created_at` datetime(6) NOT NULL,
-  `user_id` bigint NOT NULL,
-  `comment_id` bigint NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `bookmark_once_per_user` (`user_id`,`comment_id`),
-  KEY `bookmark_user_recent` (`user_id`,`created_at` DESC),
-  KEY `comments_bookmark_comment_id_c31249e1_fk_comments_comment_id` (`comment_id`),
-  CONSTRAINT `comments_bookmark_comment_id_c31249e1_fk_comments_comment_id` FOREIGN KEY (`comment_id`) REFERENCES `comments_comment` (`id`),
-  CONSTRAINT `comments_bookmark_user_id_4060ca69_fk_accounts_user_id` FOREIGN KEY (`user_id`) REFERENCES `accounts_user` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-CREATE TABLE `comments_comment` (
-  `id` bigint NOT NULL AUTO_INCREMENT,
-  `depth` smallint unsigned NOT NULL,
-  `guest_key` char(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `user_name` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `email` varchar(254) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `home_page` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `text` longtext COLLATE utf8mb4_unicode_ci NOT NULL,
-  `is_ufo` tinyint(1) NOT NULL,
-  `is_shadowed` tinyint(1) NOT NULL,
-  `replies_count` int unsigned NOT NULL,
-  `score` int NOT NULL,
-  `ip` char(39) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `user_agent` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `created_at` datetime(6) NOT NULL,
-  `parent_id` bigint DEFAULT NULL,
-  `root_id` bigint DEFAULT NULL,
-  `user_id` bigint DEFAULT NULL,
-  `by_moderator` tinyint(1) NOT NULL,
-  PRIMARY KEY (`id`),
-  KEY `comment_thread` (`root_id`,`created_at`,`id`),
-  KEY `comments_comment_user_id_a1db4881_fk_accounts_user_id` (`user_id`),
-  KEY `comments_comment_parent_id_3e0802fb` (`parent_id`),
-  KEY `comment_feed_created` (`parent_id`,`created_at`,`id`,`is_shadowed`),
-  KEY `comment_feed_user_name` (`parent_id`,`user_name`,`id`,`is_shadowed`),
-  KEY `comment_feed_email` (`parent_id`,`email`,`id`,`is_shadowed`),
-  KEY `comment_shadowed_ufo` (`is_shadowed`,`is_ufo`),
-  KEY `comment_guest_shadowed` (`guest_key`,`is_shadowed`),
-  KEY `comment_email` (`email`),
-  CONSTRAINT `comments_comment_parent_id_3e0802fb_fk_comments_comment_id` FOREIGN KEY (`parent_id`) REFERENCES `comments_comment` (`id`),
-  CONSTRAINT `comments_comment_root_id_23b4c218_fk_comments_comment_id` FOREIGN KEY (`root_id`) REFERENCES `comments_comment` (`id`),
-  CONSTRAINT `comments_comment_user_id_a1db4881_fk_accounts_user_id` FOREIGN KEY (`user_id`) REFERENCES `accounts_user` (`id`),
-  CONSTRAINT `comments_comment_chk_1` CHECK ((`depth` >= 0)),
-  CONSTRAINT `comments_comment_chk_2` CHECK ((`replies_count` >= 0))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-CREATE TABLE `comments_commentvote` (
-  `id` bigint NOT NULL AUTO_INCREMENT,
-  `value` smallint NOT NULL,
-  `created_at` datetime(6) NOT NULL,
-  `updated_at` datetime(6) NOT NULL,
-  `comment_id` bigint NOT NULL,
-  `user_id` bigint NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `vote_one_per_user` (`comment_id`,`user_id`),
-  KEY `comments_commentvote_user_id_c321272b_fk_accounts_user_id` (`user_id`),
-  CONSTRAINT `comments_commentvote_comment_id_d17088dc_fk_comments_comment_id` FOREIGN KEY (`comment_id`) REFERENCES `comments_comment` (`id`),
-  CONSTRAINT `comments_commentvote_user_id_c321272b_fk_accounts_user_id` FOREIGN KEY (`user_id`) REFERENCES `accounts_user` (`id`),
-  CONSTRAINT `vote_value_plus_minus_one` CHECK ((`value` in (1,-(1))))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-CREATE TABLE `django_admin_log` (
-  `id` int NOT NULL AUTO_INCREMENT,
-  `action_time` datetime(6) NOT NULL,
-  `object_id` longtext COLLATE utf8mb4_unicode_ci,
-  `object_repr` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `action_flag` smallint unsigned NOT NULL,
-  `change_message` longtext COLLATE utf8mb4_unicode_ci NOT NULL,
-  `content_type_id` int DEFAULT NULL,
-  `user_id` bigint NOT NULL,
-  PRIMARY KEY (`id`),
-  KEY `django_admin_log_content_type_id_c4bce8eb_fk_django_co` (`content_type_id`),
-  KEY `django_admin_log_user_id_c564eba6_fk_accounts_user_id` (`user_id`),
-  CONSTRAINT `django_admin_log_content_type_id_c4bce8eb_fk_django_co` FOREIGN KEY (`content_type_id`) REFERENCES `django_content_type` (`id`),
-  CONSTRAINT `django_admin_log_user_id_c564eba6_fk_accounts_user_id` FOREIGN KEY (`user_id`) REFERENCES `accounts_user` (`id`),
-  CONSTRAINT `django_admin_log_chk_1` CHECK ((`action_flag` >= 0))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-CREATE TABLE `django_content_type` (
-  `id` int NOT NULL AUTO_INCREMENT,
-  `app_label` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `model` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `django_content_type_app_label_model_76bd3d3b_uniq` (`app_label`,`model`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-CREATE TABLE `django_session` (
-  `session_key` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `session_data` longtext COLLATE utf8mb4_unicode_ci NOT NULL,
-  `expire_date` datetime(6) NOT NULL,
-  PRIMARY KEY (`session_key`),
-  KEY `django_session_expire_date_a5c62663` (`expire_date`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-CREATE TABLE `moderation_moderationaction` (
-  `id` bigint NOT NULL AUTO_INCREMENT,
-  `kind` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `original_text` longtext COLLATE utf8mb4_unicode_ci NOT NULL,
-  `reason` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `created_at` datetime(6) NOT NULL,
-  `comment_id` bigint DEFAULT NULL,
-  `moderator_id` bigint DEFAULT NULL,
-  `shadow_ban_id` bigint DEFAULT NULL,
-  PRIMARY KEY (`id`),
-  KEY `moderation_moderatio_comment_id_4c5dd83d_fk_comments_` (`comment_id`),
-  KEY `moderation_moderatio_moderator_id_62a0d3b1_fk_accounts_` (`moderator_id`),
-  KEY `moderation_moderatio_shadow_ban_id_e20cca32_fk_moderatio` (`shadow_ban_id`),
-  CONSTRAINT `moderation_moderatio_comment_id_4c5dd83d_fk_comments_` FOREIGN KEY (`comment_id`) REFERENCES `comments_comment` (`id`),
-  CONSTRAINT `moderation_moderatio_moderator_id_62a0d3b1_fk_accounts_` FOREIGN KEY (`moderator_id`) REFERENCES `accounts_user` (`id`),
-  CONSTRAINT `moderation_moderatio_shadow_ban_id_e20cca32_fk_moderatio` FOREIGN KEY (`shadow_ban_id`) REFERENCES `moderation_shadowban` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-CREATE TABLE `moderation_shadowban` (
-  `id` bigint NOT NULL AUTO_INCREMENT,
-  `guest_key` char(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `email` varchar(254) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `user_name` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `reason` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `created_at` datetime(6) NOT NULL,
-  `lifted_at` datetime(6) DEFAULT NULL,
-  `created_by_id` bigint DEFAULT NULL,
-  `user_id` bigint DEFAULT NULL,
-  PRIMARY KEY (`id`),
-  KEY `shadowban_guest` (`guest_key`),
-  KEY `shadowban_email` (`email`),
-  KEY `moderation_shadowban_created_by_id_a7f472e3_fk_accounts_user_id` (`created_by_id`),
-  KEY `moderation_shadowban_user_id_8186d687_fk_accounts_user_id` (`user_id`),
-  CONSTRAINT `moderation_shadowban_created_by_id_a7f472e3_fk_accounts_user_id` FOREIGN KEY (`created_by_id`) REFERENCES `accounts_user` (`id`),
-  CONSTRAINT `moderation_shadowban_user_id_8186d687_fk_accounts_user_id` FOREIGN KEY (`user_id`) REFERENCES `accounts_user` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-CREATE TABLE `token_blacklist_blacklistedtoken` (
-  `id` bigint NOT NULL AUTO_INCREMENT,
-  `blacklisted_at` datetime(6) NOT NULL,
-  `token_id` bigint NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `token_id` (`token_id`),
-  CONSTRAINT `token_blacklist_blacklistedtoken_token_id_3cc7fe56_fk` FOREIGN KEY (`token_id`) REFERENCES `token_blacklist_outstandingtoken` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-CREATE TABLE `token_blacklist_outstandingtoken` (
-  `id` bigint NOT NULL AUTO_INCREMENT,
-  `token` longtext COLLATE utf8mb4_unicode_ci NOT NULL,
-  `created_at` datetime(6) DEFAULT NULL,
-  `expires_at` datetime(6) NOT NULL,
-  `user_id` bigint DEFAULT NULL,
-  `jti` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `token_blacklist_outstandingtoken_jti_hex_d9bdf6f7_uniq` (`jti`),
-  KEY `token_blacklist_outs_user_id_83bc629a_fk_accounts_` (`user_id`),
-  CONSTRAINT `token_blacklist_outs_user_id_83bc629a_fk_accounts_` FOREIGN KEY (`user_id`) REFERENCES `accounts_user` (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE public.accounts_user (
+    id bigint NOT NULL,
+    password character varying(128) NOT NULL,
+    last_login timestamp with time zone,
+    is_superuser boolean NOT NULL,
+    first_name character varying(150) NOT NULL,
+    last_name character varying(150) NOT NULL,
+    is_staff boolean NOT NULL,
+    is_active boolean NOT NULL,
+    date_joined timestamp with time zone NOT NULL,
+    username character varying(50) NOT NULL,
+    email character varying(254) NOT NULL,
+    home_page character varying(200) NOT NULL,
+    role character varying(10) NOT NULL,
+    is_shadowbanned boolean NOT NULL
+);
 
-SET FOREIGN_KEY_CHECKS = 1;
+CREATE TABLE public.accounts_user_groups (
+    id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    group_id integer NOT NULL
+);
+
+ALTER TABLE public.accounts_user_groups ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.accounts_user_groups_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+ALTER TABLE public.accounts_user ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.accounts_user_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.accounts_user_user_permissions (
+    id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    permission_id integer NOT NULL
+);
+
+ALTER TABLE public.accounts_user_user_permissions ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.accounts_user_user_permissions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.auth_group (
+    id integer NOT NULL,
+    name character varying(150) NOT NULL
+);
+
+ALTER TABLE public.auth_group ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.auth_group_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.auth_group_permissions (
+    id bigint NOT NULL,
+    group_id integer NOT NULL,
+    permission_id integer NOT NULL
+);
+
+ALTER TABLE public.auth_group_permissions ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.auth_group_permissions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.auth_permission (
+    id integer NOT NULL,
+    name character varying(255) NOT NULL,
+    content_type_id integer NOT NULL,
+    codename character varying(100) NOT NULL
+);
+
+ALTER TABLE public.auth_permission ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.auth_permission_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.comments_attachment (
+    id bigint NOT NULL,
+    kind character varying(10) NOT NULL,
+    file character varying(255) NOT NULL,
+    original_name character varying(255) NOT NULL,
+    size integer NOT NULL,
+    width smallint,
+    height smallint,
+    status character varying(10) NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    comment_id bigint NOT NULL,
+    CONSTRAINT comments_attachment_height_check CHECK ((height >= 0)),
+    CONSTRAINT comments_attachment_size_check CHECK ((size >= 0)),
+    CONSTRAINT comments_attachment_width_check CHECK ((width >= 0))
+);
+
+ALTER TABLE public.comments_attachment ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.comments_attachment_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.comments_bookmark (
+    id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    user_id bigint NOT NULL,
+    comment_id bigint NOT NULL
+);
+
+ALTER TABLE public.comments_bookmark ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.comments_bookmark_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.comments_comment (
+    id bigint NOT NULL,
+    depth smallint NOT NULL,
+    guest_key uuid,
+    user_name character varying(50) NOT NULL,
+    email character varying(254) NOT NULL,
+    home_page character varying(200) NOT NULL,
+    text text NOT NULL,
+    is_ufo boolean NOT NULL,
+    is_shadowed boolean NOT NULL,
+    replies_count integer NOT NULL,
+    score integer NOT NULL,
+    ip inet,
+    user_agent character varying(255) NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    parent_id bigint,
+    root_id bigint,
+    user_id bigint,
+    by_moderator boolean NOT NULL,
+    search tsvector GENERATED ALWAYS AS ((to_tsvector('russian'::regconfig, COALESCE(
+CASE
+    WHEN is_ufo THEN ''::text
+    ELSE text
+END, ''::text)) || to_tsvector('simple'::regconfig, (COALESCE(user_name, ''::character varying))::text))) STORED,
+    CONSTRAINT comments_comment_depth_check CHECK ((depth >= 0)),
+    CONSTRAINT comments_comment_replies_count_check CHECK ((replies_count >= 0))
+);
+
+ALTER TABLE public.comments_comment ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.comments_comment_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.comments_commentvote (
+    id bigint NOT NULL,
+    value smallint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    comment_id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    CONSTRAINT vote_value_plus_minus_one CHECK ((value = ANY (ARRAY[1, '-1'::integer])))
+);
+
+ALTER TABLE public.comments_commentvote ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.comments_commentvote_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.django_admin_log (
+    id integer NOT NULL,
+    action_time timestamp with time zone NOT NULL,
+    object_id text,
+    object_repr character varying(200) NOT NULL,
+    action_flag smallint NOT NULL,
+    change_message text NOT NULL,
+    content_type_id integer,
+    user_id bigint NOT NULL,
+    CONSTRAINT django_admin_log_action_flag_check CHECK ((action_flag >= 0))
+);
+
+ALTER TABLE public.django_admin_log ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.django_admin_log_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.django_content_type (
+    id integer NOT NULL,
+    app_label character varying(100) NOT NULL,
+    model character varying(100) NOT NULL
+);
+
+ALTER TABLE public.django_content_type ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.django_content_type_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.django_migrations (
+    id bigint NOT NULL,
+    app character varying(255) NOT NULL,
+    name character varying(255) NOT NULL,
+    applied timestamp with time zone NOT NULL
+);
+
+ALTER TABLE public.django_migrations ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.django_migrations_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.django_session (
+    session_key character varying(40) NOT NULL,
+    session_data text NOT NULL,
+    expire_date timestamp with time zone NOT NULL
+);
+
+CREATE TABLE public.moderation_moderationaction (
+    id bigint NOT NULL,
+    kind character varying(10) NOT NULL,
+    original_text text NOT NULL,
+    reason character varying(255) NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    comment_id bigint,
+    moderator_id bigint,
+    shadow_ban_id bigint
+);
+
+ALTER TABLE public.moderation_moderationaction ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.moderation_moderationaction_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.moderation_shadowban (
+    id bigint NOT NULL,
+    guest_key uuid,
+    email character varying(254) NOT NULL,
+    user_name character varying(50) NOT NULL,
+    reason character varying(255) NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    lifted_at timestamp with time zone,
+    created_by_id bigint,
+    user_id bigint
+);
+
+ALTER TABLE public.moderation_shadowban ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.moderation_shadowban_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.token_blacklist_blacklistedtoken (
+    id bigint NOT NULL,
+    blacklisted_at timestamp with time zone NOT NULL,
+    token_id bigint NOT NULL
+);
+
+ALTER TABLE public.token_blacklist_blacklistedtoken ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.token_blacklist_blacklistedtoken_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+CREATE TABLE public.token_blacklist_outstandingtoken (
+    id bigint NOT NULL,
+    token text NOT NULL,
+    created_at timestamp with time zone,
+    expires_at timestamp with time zone NOT NULL,
+    user_id bigint,
+    jti character varying(255) CONSTRAINT token_blacklist_outstandingtoken_jti_hex_not_null NOT NULL
+);
+
+ALTER TABLE public.token_blacklist_outstandingtoken ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+    SEQUENCE NAME public.token_blacklist_outstandingtoken_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+ALTER TABLE ONLY public.accounts_user
+    ADD CONSTRAINT accounts_user_email_key UNIQUE (email);
+
+ALTER TABLE ONLY public.accounts_user_groups
+    ADD CONSTRAINT accounts_user_groups_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.accounts_user_groups
+    ADD CONSTRAINT accounts_user_groups_user_id_group_id_59c0b32f_uniq UNIQUE (user_id, group_id);
+
+ALTER TABLE ONLY public.accounts_user
+    ADD CONSTRAINT accounts_user_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.accounts_user_user_permissions
+    ADD CONSTRAINT accounts_user_user_permi_user_id_permission_id_2ab516c2_uniq UNIQUE (user_id, permission_id);
+
+ALTER TABLE ONLY public.accounts_user_user_permissions
+    ADD CONSTRAINT accounts_user_user_permissions_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.accounts_user
+    ADD CONSTRAINT accounts_user_username_key UNIQUE (username);
+
+ALTER TABLE ONLY public.auth_group
+    ADD CONSTRAINT auth_group_name_key UNIQUE (name);
+
+ALTER TABLE ONLY public.auth_group_permissions
+    ADD CONSTRAINT auth_group_permissions_group_id_permission_id_0cd325b0_uniq UNIQUE (group_id, permission_id);
+
+ALTER TABLE ONLY public.auth_group_permissions
+    ADD CONSTRAINT auth_group_permissions_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.auth_group
+    ADD CONSTRAINT auth_group_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.auth_permission
+    ADD CONSTRAINT auth_permission_content_type_id_codename_01ab375a_uniq UNIQUE (content_type_id, codename);
+
+ALTER TABLE ONLY public.auth_permission
+    ADD CONSTRAINT auth_permission_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.comments_bookmark
+    ADD CONSTRAINT bookmark_once_per_user UNIQUE (user_id, comment_id);
+
+ALTER TABLE ONLY public.comments_attachment
+    ADD CONSTRAINT comments_attachment_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.comments_bookmark
+    ADD CONSTRAINT comments_bookmark_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.comments_comment
+    ADD CONSTRAINT comments_comment_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.comments_commentvote
+    ADD CONSTRAINT comments_commentvote_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.django_admin_log
+    ADD CONSTRAINT django_admin_log_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.django_content_type
+    ADD CONSTRAINT django_content_type_app_label_model_76bd3d3b_uniq UNIQUE (app_label, model);
+
+ALTER TABLE ONLY public.django_content_type
+    ADD CONSTRAINT django_content_type_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.django_migrations
+    ADD CONSTRAINT django_migrations_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.django_session
+    ADD CONSTRAINT django_session_pkey PRIMARY KEY (session_key);
+
+ALTER TABLE ONLY public.moderation_moderationaction
+    ADD CONSTRAINT moderation_moderationaction_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.moderation_shadowban
+    ADD CONSTRAINT moderation_shadowban_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.token_blacklist_blacklistedtoken
+    ADD CONSTRAINT token_blacklist_blacklistedtoken_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.token_blacklist_blacklistedtoken
+    ADD CONSTRAINT token_blacklist_blacklistedtoken_token_id_key UNIQUE (token_id);
+
+ALTER TABLE ONLY public.token_blacklist_outstandingtoken
+    ADD CONSTRAINT token_blacklist_outstandingtoken_jti_hex_d9bdf6f7_uniq UNIQUE (jti);
+
+ALTER TABLE ONLY public.token_blacklist_outstandingtoken
+    ADD CONSTRAINT token_blacklist_outstandingtoken_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY public.comments_commentvote
+    ADD CONSTRAINT vote_one_per_user UNIQUE (comment_id, user_id);
+
+CREATE INDEX accounts_user_email_b2644a56_like ON public.accounts_user USING btree (email varchar_pattern_ops);
+
+CREATE INDEX accounts_user_groups_group_id_bd11a704 ON public.accounts_user_groups USING btree (group_id);
+
+CREATE INDEX accounts_user_groups_user_id_52b62117 ON public.accounts_user_groups USING btree (user_id);
+
+CREATE INDEX accounts_user_user_permissions_permission_id_113bb443 ON public.accounts_user_user_permissions USING btree (permission_id);
+
+CREATE INDEX accounts_user_user_permissions_user_id_e4f0a161 ON public.accounts_user_user_permissions USING btree (user_id);
+
+CREATE INDEX accounts_user_username_6088629e_like ON public.accounts_user USING btree (username varchar_pattern_ops);
+
+CREATE INDEX auth_group_name_a6ea08ec_like ON public.auth_group USING btree (name varchar_pattern_ops);
+
+CREATE INDEX auth_group_permissions_group_id_b120cbf9 ON public.auth_group_permissions USING btree (group_id);
+
+CREATE INDEX auth_group_permissions_permission_id_84c5c92e ON public.auth_group_permissions USING btree (permission_id);
+
+CREATE INDEX auth_permission_content_type_id_2f476e4b ON public.auth_permission USING btree (content_type_id);
+
+CREATE INDEX bookmark_user_recent ON public.comments_bookmark USING btree (user_id, created_at DESC);
+
+CREATE INDEX comment_email ON public.comments_comment USING btree (upper((email)::text));
+
+CREATE INDEX comment_feed_created ON public.comments_comment USING btree (parent_id, created_at, id, is_shadowed);
+
+CREATE INDEX comment_feed_email ON public.comments_comment USING btree (parent_id, email, id, is_shadowed);
+
+CREATE INDEX comment_feed_user_name ON public.comments_comment USING btree (parent_id, user_name, id, is_shadowed);
+
+CREATE INDEX comment_guest_shadowed ON public.comments_comment USING btree (guest_key, is_shadowed);
+
+CREATE INDEX comment_search ON public.comments_comment USING gin (search);
+
+CREATE INDEX comment_shadowed_ufo ON public.comments_comment USING btree (is_shadowed, is_ufo);
+
+CREATE INDEX comment_thread ON public.comments_comment USING btree (root_id, created_at, id);
+
+CREATE INDEX comments_attachment_comment_id_32a4f5b0 ON public.comments_attachment USING btree (comment_id);
+
+CREATE INDEX comments_bookmark_comment_id_c31249e1 ON public.comments_bookmark USING btree (comment_id);
+
+CREATE INDEX comments_bookmark_user_id_4060ca69 ON public.comments_bookmark USING btree (user_id);
+
+CREATE INDEX comments_comment_parent_id_3e0802fb ON public.comments_comment USING btree (parent_id);
+
+CREATE INDEX comments_comment_root_id_23b4c218 ON public.comments_comment USING btree (root_id);
+
+CREATE INDEX comments_comment_user_id_a1db4881 ON public.comments_comment USING btree (user_id);
+
+CREATE INDEX comments_commentvote_comment_id_d17088dc ON public.comments_commentvote USING btree (comment_id);
+
+CREATE INDEX comments_commentvote_user_id_c321272b ON public.comments_commentvote USING btree (user_id);
+
+CREATE INDEX django_admin_log_content_type_id_c4bce8eb ON public.django_admin_log USING btree (content_type_id);
+
+CREATE INDEX django_admin_log_user_id_c564eba6 ON public.django_admin_log USING btree (user_id);
+
+CREATE INDEX django_session_expire_date_a5c62663 ON public.django_session USING btree (expire_date);
+
+CREATE INDEX django_session_session_key_c0390e0f_like ON public.django_session USING btree (session_key varchar_pattern_ops);
+
+CREATE INDEX moderation_moderationaction_comment_id_4c5dd83d ON public.moderation_moderationaction USING btree (comment_id);
+
+CREATE INDEX moderation_moderationaction_moderator_id_62a0d3b1 ON public.moderation_moderationaction USING btree (moderator_id);
+
+CREATE INDEX moderation_moderationaction_shadow_ban_id_e20cca32 ON public.moderation_moderationaction USING btree (shadow_ban_id);
+
+CREATE INDEX moderation_shadowban_created_by_id_a7f472e3 ON public.moderation_shadowban USING btree (created_by_id);
+
+CREATE INDEX moderation_shadowban_user_id_8186d687 ON public.moderation_shadowban USING btree (user_id);
+
+CREATE INDEX shadowban_email ON public.moderation_shadowban USING btree (email);
+
+CREATE INDEX shadowban_guest ON public.moderation_shadowban USING btree (guest_key);
+
+CREATE INDEX token_blacklist_outstandingtoken_jti_hex_d9bdf6f7_like ON public.token_blacklist_outstandingtoken USING btree (jti varchar_pattern_ops);
+
+CREATE INDEX token_blacklist_outstandingtoken_user_id_83bc629a ON public.token_blacklist_outstandingtoken USING btree (user_id);
+
+ALTER TABLE ONLY public.accounts_user_groups
+    ADD CONSTRAINT accounts_user_groups_group_id_bd11a704_fk_auth_group_id FOREIGN KEY (group_id) REFERENCES public.auth_group(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.accounts_user_groups
+    ADD CONSTRAINT accounts_user_groups_user_id_52b62117_fk_accounts_user_id FOREIGN KEY (user_id) REFERENCES public.accounts_user(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.accounts_user_user_permissions
+    ADD CONSTRAINT accounts_user_user_p_permission_id_113bb443_fk_auth_perm FOREIGN KEY (permission_id) REFERENCES public.auth_permission(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.accounts_user_user_permissions
+    ADD CONSTRAINT accounts_user_user_p_user_id_e4f0a161_fk_accounts_ FOREIGN KEY (user_id) REFERENCES public.accounts_user(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.auth_group_permissions
+    ADD CONSTRAINT auth_group_permissio_permission_id_84c5c92e_fk_auth_perm FOREIGN KEY (permission_id) REFERENCES public.auth_permission(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.auth_group_permissions
+    ADD CONSTRAINT auth_group_permissions_group_id_b120cbf9_fk_auth_group_id FOREIGN KEY (group_id) REFERENCES public.auth_group(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.auth_permission
+    ADD CONSTRAINT auth_permission_content_type_id_2f476e4b_fk_django_co FOREIGN KEY (content_type_id) REFERENCES public.django_content_type(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.comments_attachment
+    ADD CONSTRAINT comments_attachment_comment_id_32a4f5b0_fk_comments_comment_id FOREIGN KEY (comment_id) REFERENCES public.comments_comment(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.comments_bookmark
+    ADD CONSTRAINT comments_bookmark_comment_id_c31249e1_fk_comments_comment_id FOREIGN KEY (comment_id) REFERENCES public.comments_comment(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.comments_bookmark
+    ADD CONSTRAINT comments_bookmark_user_id_4060ca69_fk_accounts_user_id FOREIGN KEY (user_id) REFERENCES public.accounts_user(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.comments_comment
+    ADD CONSTRAINT comments_comment_parent_id_3e0802fb_fk_comments_comment_id FOREIGN KEY (parent_id) REFERENCES public.comments_comment(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.comments_comment
+    ADD CONSTRAINT comments_comment_root_id_23b4c218_fk_comments_comment_id FOREIGN KEY (root_id) REFERENCES public.comments_comment(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.comments_comment
+    ADD CONSTRAINT comments_comment_user_id_a1db4881_fk_accounts_user_id FOREIGN KEY (user_id) REFERENCES public.accounts_user(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.comments_commentvote
+    ADD CONSTRAINT comments_commentvote_comment_id_d17088dc_fk_comments_comment_id FOREIGN KEY (comment_id) REFERENCES public.comments_comment(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.comments_commentvote
+    ADD CONSTRAINT comments_commentvote_user_id_c321272b_fk_accounts_user_id FOREIGN KEY (user_id) REFERENCES public.accounts_user(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.django_admin_log
+    ADD CONSTRAINT django_admin_log_content_type_id_c4bce8eb_fk_django_co FOREIGN KEY (content_type_id) REFERENCES public.django_content_type(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.django_admin_log
+    ADD CONSTRAINT django_admin_log_user_id_c564eba6_fk_accounts_user_id FOREIGN KEY (user_id) REFERENCES public.accounts_user(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.moderation_moderationaction
+    ADD CONSTRAINT moderation_moderatio_comment_id_4c5dd83d_fk_comments_ FOREIGN KEY (comment_id) REFERENCES public.comments_comment(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.moderation_moderationaction
+    ADD CONSTRAINT moderation_moderatio_moderator_id_62a0d3b1_fk_accounts_ FOREIGN KEY (moderator_id) REFERENCES public.accounts_user(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.moderation_moderationaction
+    ADD CONSTRAINT moderation_moderatio_shadow_ban_id_e20cca32_fk_moderatio FOREIGN KEY (shadow_ban_id) REFERENCES public.moderation_shadowban(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.moderation_shadowban
+    ADD CONSTRAINT moderation_shadowban_created_by_id_a7f472e3_fk_accounts_user_id FOREIGN KEY (created_by_id) REFERENCES public.accounts_user(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.moderation_shadowban
+    ADD CONSTRAINT moderation_shadowban_user_id_8186d687_fk_accounts_user_id FOREIGN KEY (user_id) REFERENCES public.accounts_user(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.token_blacklist_blacklistedtoken
+    ADD CONSTRAINT token_blacklist_blacklistedtoken_token_id_3cc7fe56_fk FOREIGN KEY (token_id) REFERENCES public.token_blacklist_outstandingtoken(id) DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY public.token_blacklist_outstandingtoken
+    ADD CONSTRAINT token_blacklist_outs_user_id_83bc629a_fk_accounts_ FOREIGN KEY (user_id) REFERENCES public.accounts_user(id) DEFERRABLE INITIALLY DEFERRED;
+

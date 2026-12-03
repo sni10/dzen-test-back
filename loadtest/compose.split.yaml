@@ -7,4 +7,3 @@ x-other-server: &other
 services:
   db: *other
   redis: *other
-  elasticsearch: *other

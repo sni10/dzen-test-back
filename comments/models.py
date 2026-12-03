@@ -1,12 +1,15 @@
 import uuid
 
 from django.conf import settings
+from django.contrib.postgres.indexes import GinIndex
+from django.contrib.postgres.search import SearchVector, SearchVectorField
 from django.db import models
-from django.db.models import Q
+from django.db.models import Case, F, Q, Value, When
+from django.db.models.functions import Upper
 
 from accounts.models import username_validator
 
-from .querysets import CommentQuerySet
+from .querysets import CommentManager
 
 
 class Comment(models.Model):
@@ -44,7 +47,19 @@ class Comment(models.Model):
 
     created_at = models.DateTimeField(auto_now_add=True)
 
-    objects = CommentQuerySet.as_manager()
+    # Full-text search (comments/search.py): kept by the database on every save. The 'russian' configuration
+    # stems Cyrillic words with the Russian stemmer and Latin ones with the English; the name goes in as is.
+    # The text of a comment hidden by a moderator is not searchable
+    search = models.GeneratedField(
+        expression=SearchVector(
+            Case(When(is_ufo=True, then=Value('')), default=F('text'), output_field=models.TextField()),
+            config='russian',
+        ) + SearchVector('user_name', config='simple'),
+        output_field=SearchVectorField(),
+        db_persist=True,
+    )
+
+    objects = CommentManager()
 
     class Meta:
         indexes = [
@@ -57,8 +72,9 @@ class Comment(models.Model):
             # Covering indexes for the counters (comments/stats.py): index scans, not a million rows
             models.Index(fields=['is_shadowed', 'is_ufo'], name='comment_shadowed_ufo'),
             models.Index(fields=['guest_key', 'is_shadowed'], name='comment_guest_shadowed'),
-            # A guest's shadow ban finds their comments by the cookie or the e-mail
-            models.Index(fields=['email'], name='comment_email'),
+            # A guest's shadow ban finds their comments by the cookie or the e-mail (any case: email__iexact)
+            models.Index(Upper('email'), name='comment_email'),
+            GinIndex(fields=['search'], name='comment_search'),
         ]
 
     def __str__(self):
