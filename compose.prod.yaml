@@ -12,7 +12,6 @@ x-backend: &backend
     DB_HOST: db
     DB_PORT: "3306"
     REDIS_URL: redis://redis:6379/0
-    RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672//
     ELASTICSEARCH_URL: http://elasticsearch:9200
   volumes:
     - media:/app/media
@@ -51,29 +50,6 @@ services:
     mem_limit: 128m
     restart: unless-stopped
 
-  rabbitmq:
-    image: rabbitmq:4.1-management-alpine
-    environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
-    ports:
-      # Management UI on the server itself only (not the internet): open it through an SSH tunnel,
-      # ssh -L 15672:127.0.0.1:15672 deploy@<server>  ->  http://localhost:15672
-      - "127.0.0.1:15672:15672"
-    volumes:
-      - rabbitmqdata:/var/lib/rabbitmq
-    healthcheck:
-      # Each check starts a whole Erlang VM: ~1.5 s of CPU on several cores. Every 15 s that was the "RabbitMQ eats
-      # 2 cores" spikes of the load test, so once a minute, and every 5 s only while it starts
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
-      interval: 60s
-      timeout: 10s
-      retries: 3
-      start_period: 60s
-      start_interval: 5s
-    mem_limit: 384m  # 160 MB at peak; the management plugin needs a little more
-    restart: unless-stopped
-
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:9.5.1
     environment:
@@ -99,8 +75,6 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
       elasticsearch:
         condition: service_healthy
     networks:
@@ -116,7 +90,6 @@ services:
       DB_HOST: db
       DB_PORT: "3306"
       REDIS_URL: redis://redis:6379/0
-      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672//
       ELASTICSEARCH_URL: http://elasticsearch:9200
       RUN_MIGRATIONS: "0"
     command: ["celery", "-A", "config", "worker", "--loglevel", "info", "--concurrency", "2"]
@@ -142,7 +115,6 @@ services:
 
 volumes:
   mysqldata:
-  rabbitmqdata:
   esdata:
   media:
     name: dzen_media  # fixed name: the gallery's Caddy mounts it

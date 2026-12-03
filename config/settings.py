@@ -3,6 +3,7 @@ import os
 import sys
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 from .app_settings import load_settings
 
@@ -197,8 +198,9 @@ ELASTICSEARCH_INDEX = ENV.elasticsearch.index
 CAPTCHA_LENGTH = 5
 CAPTCHA_TTL = 300  # seconds; each CAPTCHA is also single-use
 
-# Celery over RabbitMQ: background work (image resizing). Results are not needed, only side effects.
-CELERY_BROKER_URL = ENV.rabbitmq.url
+# Celery over Redis (its own database: cache.clear() must not drop queued tasks). Results are not needed,
+# only side effects. A separate broker (RabbitMQ) cost ~400 MB and its own CPU for a few light tasks
+CELERY_BROKER_URL = urlunsplit(urlsplit(ENV.redis.url)._replace(path='/1'))
 CELERY_TASK_IGNORE_RESULT = True
 CELERY_TASK_ACKS_LATE = True  # a task survives a worker crash
 CELERY_WORKER_PREFETCH_MULTIPLIER = 1

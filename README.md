@@ -13,7 +13,6 @@
 [![Strawberry GraphQL](https://img.shields.io/badge/strawberry_graphql-0.341-E10098?logo=graphql&logoColor=white)](https://strawberry.rocks/)
 [![MySQL](https://img.shields.io/badge/mysql-8.4-4479A1?logo=mysql&logoColor=white)](https://www.mysql.com/)
 [![Redis](https://img.shields.io/badge/redis-8-DC382D?logo=redis&logoColor=white)](https://redis.io/)
-[![RabbitMQ](https://img.shields.io/badge/rabbitmq-4.1-FF6600?logo=rabbitmq&logoColor=white)](https://www.rabbitmq.com/)
 [![Celery](https://img.shields.io/badge/celery-5.7-37814A?logo=celery&logoColor=white)](https://docs.celeryq.dev/)
 [![Elasticsearch](https://img.shields.io/badge/elasticsearch-9.5-005571?logo=elasticsearch&logoColor=white)](https://www.elastic.co/elasticsearch)
 [![uv](https://img.shields.io/badge/uv-managed-DE5FE9?logo=uv&logoColor=white)](https://docs.astral.sh/uv/)
@@ -22,7 +21,7 @@
 в реальном времени по WebSocket, модерация, поиск.
 
 Стек: Python 3.14, Django 6, DRF, Strawberry GraphQL, Channels (WebSocket), MySQL 8.4, Redis,
-Celery + RabbitMQ, Elasticsearch, JWT, Caddy, Docker.
+Celery (брокер — Redis), Elasticsearch, JWT, Caddy, Docker.
 Фронтенд: [dzen-test-front](https://github.com/sni10/dzen-test-front) (Vue 3).
 
 > В работе.
@@ -116,9 +115,8 @@ docker compose up --build
 | `/media/...`, `/admin/`, `/static/...` | Django |
 | всё остальное | SPA (nginx из dzen-test-front) |
 
-Фоновая работа идёт в контейнере `worker` (Celery через RabbitMQ): прикреплённое изображение сначала
-сохраняется (`status: processing`), затем вписывается в 320×240 и пересохраняется (`ready`). Интерфейс
-RabbitMQ: http://localhost:15673 (`dzen` / `dzen`).
+Фоновая работа идёт в контейнере `worker` (Celery, очередь в Redis, база 1): прикреплённое изображение
+сначала сохраняется (`status: processing`), затем вписывается в 320×240 и пересохраняется (`ready`).
 
 Администратор: `docker compose exec app python manage.py createsuperuser`.
 
@@ -138,6 +136,3 @@ MySQL доступен на `127.0.0.1:3307` (пользователь и пар
 - CI (`.github/workflows/ci.yml`): проверка коммитов и тесты на MySQL для каждого push и pull request в
   `main`/`dev`; при push в `main` — автоматический семантический тег `vX.Y.Z`, GitHub Release и Docker-образ
   `ghcr.io/sni10/dzen-test-back:<sha>` / `:vX.Y.Z`.
-- На сервере интерфейс RabbitMQ слушает только `127.0.0.1:15672` самого сервера. Открывать через SSH-туннель:
-  `ssh -L 15672:127.0.0.1:15672 deploy@<server>`, затем http://localhost:15672 с `RABBITMQ_USER` /
-  `RABBITMQ_PASSWORD` из `.env` на сервере.

@@ -79,21 +79,6 @@ class RedisSettings(Section):
         return url
 
 
-class RabbitMQSettings(Section):
-    """Message broker for Celery (image processing now; search indexing and events later)."""
-
-    model_config = SettingsConfigDict(env_prefix='RABBITMQ_')
-
-    url: str = 'amqp://dzen:dzen@rabbitmq:5672//'
-
-    @field_validator('url')
-    @classmethod
-    def check_url(cls, url):
-        if urlsplit(url).scheme not in ('amqp', 'amqps'):
-            raise ValueError('must be amqp://user:password@host:port/vhost')
-        return url
-
-
 class ElasticsearchSettings(Section):
     """Full-text search over comments."""
 
@@ -159,7 +144,6 @@ class AppSettings(BaseModel):
     django: DjangoSettings
     db: DatabaseSettings
     redis: RedisSettings
-    rabbitmq: RabbitMQSettings
     email: EmailSettings
     elasticsearch: ElasticsearchSettings
     cors: CorsSettings
