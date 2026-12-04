@@ -1,4 +1,5 @@
 import uuid
+from unittest.mock import patch
 
 from django.core.cache import cache
 from django.test import TestCase
@@ -16,7 +17,7 @@ from comments.tests.factories import make_comment
 from comments.tests.test_create import FakeCaptcha, RecordingNotifier
 from comments.viewer import Viewer
 from moderation.models import ModerationAction, ShadowBan
-from moderation.services import ModerationError, ModerationService
+from moderation.services import ModerationError, ModerationService, recount_replies, recount_scores
 
 PASSWORD = 'pw-long-enough-1'
 
@@ -241,3 +242,49 @@ class GraphQLTests(TestCase):
                           self.moderator)
 
         self.assertEqual(result['errors'][0]['message'], 'The comment is not hidden')
+
+
+class RecountTests(TestCase):
+    """Recounts after a ban run one UPDATE ... JOIN per batch, whatever the number of rows."""
+
+    def test_replies_recount_many_parents_in_one_query(self):
+        hidden_parent, mixed_parent, untouched = make_comment(), make_comment(), make_comment()
+        make_comment(parent=hidden_parent, is_shadowed=True)
+        make_comment(parent=mixed_parent, is_shadowed=True)
+        make_comment(parent=mixed_parent)
+        make_comment(parent=mixed_parent)
+        Comment.objects.update(replies_count=99)  # stale everywhere
+
+        with self.assertNumQueries(1):
+            recount_replies([hidden_parent.pk, mixed_parent.pk, mixed_parent.pk, None])
+
+        counts = dict(Comment.objects.values_list('pk', 'replies_count'))
+        self.assertEqual(counts[hidden_parent.pk], 0)  # no visible reply left: 0, not stale
+        self.assertEqual(counts[mixed_parent.pk], 2)
+        self.assertEqual(counts[untouched.pk], 99)  # not asked for: not touched
+
+    def test_scores_skip_shadow_banned_voters(self):
+        voter, banned = make_user('Voter'), make_user('Banned', is_shadowbanned=True)
+        both, only_banned = make_comment(), make_comment()
+        CommentVote.objects.create(comment=both, user=voter, value=1)
+        CommentVote.objects.create(comment=both, user=banned, value=1)
+        CommentVote.objects.create(comment=only_banned, user=banned, value=-1)
+        Comment.objects.update(score=99)
+
+        with self.assertNumQueries(1):
+            recount_scores([both.pk, only_banned.pk])
+
+        scores = dict(Comment.objects.values_list('pk', 'score'))
+        self.assertEqual((scores[both.pk], scores[only_banned.pk]), (1, 0))
+
+    def test_large_sets_go_in_batches(self):
+        parents = [make_comment() for _ in range(5)]
+        for parent in parents:
+            make_comment(parent=parent)
+        Comment.objects.update(replies_count=0)
+
+        with patch('moderation.services.RECOUNT_BATCH', 2), self.assertNumQueries(3):
+            recount_replies([p.pk for p in parents])
+
+        self.assertEqual(set(Comment.objects.filter(pk__in=[p.pk for p in parents])
+                             .values_list('replies_count', flat=True)), {1})

@@ -5,8 +5,7 @@ are recounted, so no number gives a hidden comment or a shadowed vote away.
 """
 from collections.abc import Callable
 
-from django.db import transaction
-from django.db.models import Sum
+from django.db import connection, transaction
 from django.utils import timezone
 
 from accounts.models import User
@@ -36,19 +35,51 @@ def author_comments(ban: ShadowBan):
     return Comment.objects.filter(user__isnull=True).filter(same_guest(ban.guest_key, ban.email))
 
 
+# Recounts touch every parent (or voted comment) at once: one UPDATE ... JOIN per batch, not two queries per row.
+# A ban of an author with thousands of comments used to run thousands of queries inside one transaction, holding
+# the parents' row locks all that time. The grouped counts are a derived table: MySQL materializes it, which is
+# what lets the UPDATE read the table it writes (error 1093 otherwise). LEFT JOIN + COALESCE: a parent with no
+# visible replies left gets 0. Ids go in sorted, so two moderators lock rows in the same order.
+RECOUNT_BATCH = 1000
+
+
+def _batches(ids) -> list[list[int]]:
+    ordered = sorted(set(ids) - {None})
+    return [ordered[i:i + RECOUNT_BATCH] for i in range(0, len(ordered), RECOUNT_BATCH)]
+
+
 def recount_replies(parent_ids) -> None:
-    """replies_count counts visible replies only. A loop: MySQL cannot update a table from a subquery on itself."""
-    for parent_id in set(parent_ids) - {None}:
-        visible = Comment.objects.filter(parent_id=parent_id, is_shadowed=False).count()
-        Comment.objects.filter(pk=parent_id).update(replies_count=visible)
+    """replies_count counts visible replies only."""
+    table = connection.ops.quote_name(Comment._meta.db_table)
+    for batch in _batches(parent_ids):
+        marks = ', '.join(['%s'] * len(batch))
+        sql = (
+            f'UPDATE {table} p LEFT JOIN ('
+            f'  SELECT parent_id, COUNT(*) AS n FROM {table}'
+            f'  WHERE is_shadowed = 0 AND parent_id IN ({marks}) GROUP BY parent_id'
+            f') c ON c.parent_id = p.id '
+            f'SET p.replies_count = COALESCE(c.n, 0) WHERE p.id IN ({marks})'
+        )
+        with connection.cursor() as cursor:
+            cursor.execute(sql, batch + batch)
 
 
 def recount_scores(comment_ids) -> None:
     """score counts votes of users who are not shadow-banned."""
-    for comment_id in set(comment_ids):
-        total = (CommentVote.objects.filter(comment_id=comment_id, user__is_shadowbanned=False)
-                 .aggregate(total=Sum('value'))['total'] or 0)
-        Comment.objects.filter(pk=comment_id).update(score=total)
+    comments = connection.ops.quote_name(Comment._meta.db_table)
+    votes = connection.ops.quote_name(CommentVote._meta.db_table)
+    users = connection.ops.quote_name(User._meta.db_table)
+    for batch in _batches(comment_ids):
+        marks = ', '.join(['%s'] * len(batch))
+        sql = (
+            f'UPDATE {comments} c LEFT JOIN ('
+            f'  SELECT v.comment_id, SUM(v.value) AS total FROM {votes} v JOIN {users} u ON u.id = v.user_id'
+            f'  WHERE u.is_shadowbanned = 0 AND v.comment_id IN ({marks}) GROUP BY v.comment_id'
+            f') s ON s.comment_id = c.id '
+            f'SET c.score = COALESCE(s.total, 0) WHERE c.id IN ({marks})'
+        )
+        with connection.cursor() as cursor:
+            cursor.execute(sql, batch + batch)
 
 
 class ModerationService:
