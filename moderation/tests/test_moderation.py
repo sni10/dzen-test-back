@@ -1,5 +1,4 @@
 import uuid
-from unittest.mock import patch
 
 from django.core.cache import cache
 from django.test import TestCase
@@ -245,7 +244,7 @@ class GraphQLTests(TestCase):
 
 
 class RecountTests(TestCase):
-    """Recounts after a ban run one UPDATE ... JOIN per batch, whatever the number of rows."""
+    """Recounts after a ban run one UPDATE ... JOIN, whatever the number of rows."""
 
     def test_replies_recount_many_parents_in_one_query(self):
         hidden_parent, mixed_parent, untouched = make_comment(), make_comment(), make_comment()
@@ -277,14 +276,7 @@ class RecountTests(TestCase):
         scores = dict(Comment.objects.values_list('pk', 'score'))
         self.assertEqual((scores[both.pk], scores[only_banned.pk]), (1, 0))
 
-    def test_large_sets_go_in_batches(self):
-        parents = [make_comment() for _ in range(5)]
-        for parent in parents:
-            make_comment(parent=parent)
-        Comment.objects.update(replies_count=0)
-
-        with patch('moderation.services.RECOUNT_BATCH', 2), self.assertNumQueries(3):
-            recount_replies([p.pk for p in parents])
-
-        self.assertEqual(set(Comment.objects.filter(pk__in=[p.pk for p in parents])
-                             .values_list('replies_count', flat=True)), {1})
+    def test_nothing_to_recount_runs_no_query(self):
+        with self.assertNumQueries(0):  # an empty IN () would be invalid SQL
+            recount_replies([None])
+            recount_scores([])

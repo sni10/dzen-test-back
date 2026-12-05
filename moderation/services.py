@@ -35,51 +35,52 @@ def author_comments(ban: ShadowBan):
     return Comment.objects.filter(user__isnull=True).filter(same_guest(ban.guest_key, ban.email))
 
 
-# Recounts touch every parent (or voted comment) at once: one UPDATE ... JOIN per batch, not two queries per row.
+# Recounts touch every parent (or voted comment) at once: one UPDATE ... JOIN, not two queries per row.
 # A ban of an author with thousands of comments used to run thousands of queries inside one transaction, holding
 # the parents' row locks all that time. The grouped counts are a derived table: MySQL materializes it, which is
 # what lets the UPDATE read the table it writes (error 1093 otherwise). LEFT JOIN + COALESCE: a parent with no
 # visible replies left gets 0. Ids go in sorted, so two moderators lock rows in the same order.
-RECOUNT_BATCH = 1000
-
-
-def _batches(ids) -> list[list[int]]:
-    ordered = sorted(set(ids) - {None})
-    return [ordered[i:i + RECOUNT_BATCH] for i in range(0, len(ordered), RECOUNT_BATCH)]
+# ponytail: one statement for all ids; thousands of ids are a few tens of KB of SQL, far below max_allowed_packet.
+def _sorted_ids(ids) -> list[int]:
+    return sorted(set(ids) - {None})
 
 
 def recount_replies(parent_ids) -> None:
     """replies_count counts visible replies only."""
+    ids = _sorted_ids(parent_ids)
+    if not ids:
+        return
     table = connection.ops.quote_name(Comment._meta.db_table)
-    for batch in _batches(parent_ids):
-        marks = ', '.join(['%s'] * len(batch))
-        sql = (
-            f'UPDATE {table} p LEFT JOIN ('
-            f'  SELECT parent_id, COUNT(*) AS n FROM {table}'
-            f'  WHERE is_shadowed = 0 AND parent_id IN ({marks}) GROUP BY parent_id'
-            f') c ON c.parent_id = p.id '
-            f'SET p.replies_count = COALESCE(c.n, 0) WHERE p.id IN ({marks})'
-        )
-        with connection.cursor() as cursor:
-            cursor.execute(sql, batch + batch)
+    marks = ', '.join(['%s'] * len(ids))
+    sql = (
+        f'UPDATE {table} p LEFT JOIN ('
+        f'  SELECT parent_id, COUNT(*) AS n FROM {table}'
+        f'  WHERE is_shadowed = 0 AND parent_id IN ({marks}) GROUP BY parent_id'
+        f') c ON c.parent_id = p.id '
+        f'SET p.replies_count = COALESCE(c.n, 0) WHERE p.id IN ({marks})'
+    )
+    with connection.cursor() as cursor:
+        cursor.execute(sql, ids + ids)
 
 
 def recount_scores(comment_ids) -> None:
     """score counts votes of users who are not shadow-banned."""
+    ids = _sorted_ids(comment_ids)
+    if not ids:
+        return
     comments = connection.ops.quote_name(Comment._meta.db_table)
     votes = connection.ops.quote_name(CommentVote._meta.db_table)
     users = connection.ops.quote_name(User._meta.db_table)
-    for batch in _batches(comment_ids):
-        marks = ', '.join(['%s'] * len(batch))
-        sql = (
-            f'UPDATE {comments} c LEFT JOIN ('
-            f'  SELECT v.comment_id, SUM(v.value) AS total FROM {votes} v JOIN {users} u ON u.id = v.user_id'
-            f'  WHERE u.is_shadowbanned = 0 AND v.comment_id IN ({marks}) GROUP BY v.comment_id'
-            f') s ON s.comment_id = c.id '
-            f'SET c.score = COALESCE(s.total, 0) WHERE c.id IN ({marks})'
-        )
-        with connection.cursor() as cursor:
-            cursor.execute(sql, batch + batch)
+    marks = ', '.join(['%s'] * len(ids))
+    sql = (
+        f'UPDATE {comments} c LEFT JOIN ('
+        f'  SELECT v.comment_id, SUM(v.value) AS total FROM {votes} v JOIN {users} u ON u.id = v.user_id'
+        f'  WHERE u.is_shadowbanned = 0 AND v.comment_id IN ({marks}) GROUP BY v.comment_id'
+        f') s ON s.comment_id = c.id '
+        f'SET c.score = COALESCE(s.total, 0) WHERE c.id IN ({marks})'
+    )
+    with connection.cursor() as cursor:
+        cursor.execute(sql, ids + ids)
 
 
 class ModerationService:
