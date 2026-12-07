@@ -9,6 +9,7 @@ from accounts.tokens import user_from_token
 from common.guest import COOKIE_NAME, parse_guest_key
 
 from .live import groups_for_viewer
+from .online import online, person
 from .viewer import Viewer
 
 
@@ -31,7 +32,7 @@ open_by_ip: Counter[str] = Counter()
 
 
 class CommentsConsumer(AsyncJsonWebsocketConsumer):
-    """`/ws/comments/`: server push only. Events: comment.created, attachment.updated."""
+    """`/ws/comments/`: server push only. Events: see live.py (comments) and online.py (people on the site)."""
 
     counted_ip: str | None = None
 
@@ -48,6 +49,7 @@ class CommentsConsumer(AsyncJsonWebsocketConsumer):
             for group in self.live_groups:
                 await self.channel_layer.group_add(group, self.channel_name)
             await self.accept()
+            online.join(self, person(viewer, self.channel_name))
         except BaseException:
             self.uncount()
             raise
@@ -61,6 +63,7 @@ class CommentsConsumer(AsyncJsonWebsocketConsumer):
 
     async def disconnect(self, code):
         self.uncount()
+        online.leave(self)
         for group in getattr(self, 'live_groups', []):
             await self.channel_layer.group_discard(group, self.channel_name)
 
