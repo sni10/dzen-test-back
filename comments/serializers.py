@@ -4,6 +4,7 @@ from rest_framework import serializers
 from accounts.models import username_validator
 
 from .models import Attachment, Comment
+from .push import is_push_service
 from .services import NewComment
 
 TEXT_MAX_LENGTH = 5000
@@ -91,3 +92,24 @@ class CommentSerializer(serializers.ModelSerializer):
             'is_ufo', 'by_moderator', 'replies_count', 'score', 'created_at', 'attachments',
         )
         read_only_fields = fields
+
+
+class PushEndpointSerializer(serializers.Serializer):
+    endpoint = serializers.CharField(max_length=700)
+
+    def validate_endpoint(self, value):
+        if not is_push_service(value):
+            raise serializers.ValidationError('Not an address of a known push service')
+        return value
+
+
+class PushKeysSerializer(serializers.Serializer):
+    # base64url: a point of P-256 (65 bytes) and a secret (16 bytes)
+    p256dh = serializers.RegexField(r'^[A-Za-z0-9_-]{87}=?$')
+    auth = serializers.RegexField(r'^[A-Za-z0-9_-]{22}(==)?$')
+
+
+class PushSubscriptionSerializer(PushEndpointSerializer):
+    """PushSubscription.toJSON() of the browser."""
+
+    keys = PushKeysSerializer()

@@ -26,6 +26,16 @@ def process_attachment(attachment_id: int) -> None:
     ChannelsNotifier().attachment_updated(attachment)  # the SPA swaps the placeholder for the image
 
 
+@shared_task
+def push_reply(comment_id: int) -> None:
+    """Notify the author of the parent comment on their devices."""
+    from .push import send_reply
+
+    comment = Comment.objects.select_related('parent').filter(pk=comment_id).first()
+    if comment is not None:
+        send_reply(comment)
+
+
 @shared_task(autoretry_for=(ConnectionError, ApiConnectionError), retry_backoff=True, max_retries=5)
 def index_comments(comment_ids: list[int]) -> None:
     """Bring the search index in line with the database for these comments (saved, changed or deleted)."""
