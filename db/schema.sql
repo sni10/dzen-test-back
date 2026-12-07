@@ -149,6 +149,21 @@ CREATE TABLE `comments_commentvote` (
   CONSTRAINT `comments_commentvote_user_id_c321272b_fk_accounts_user_id` FOREIGN KEY (`user_id`) REFERENCES `accounts_user` (`id`),
   CONSTRAINT `vote_value_plus_minus_one` CHECK ((`value` in (1,-(1))))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `comments_pushsubscription` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `guest_key` char(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `endpoint` varchar(700) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `p256dh` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `auth` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `user_id` bigint DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `endpoint` (`endpoint`),
+  KEY `comments_pushsubscription_user_id_6f3aa8ba_fk_accounts_user_id` (`user_id`),
+  KEY `comments_pushsubscription_guest_key_7bd9655f` (`guest_key`),
+  CONSTRAINT `comments_pushsubscription_user_id_6f3aa8ba_fk_accounts_user_id` FOREIGN KEY (`user_id`) REFERENCES `accounts_user` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `django_admin_log` (
   `id` int NOT NULL AUTO_INCREMENT,
   `action_time` datetime(6) NOT NULL,

@@ -10,7 +10,7 @@ from .markup import CommentMarkup
 from .reactions import ReactionService
 from .services import CommentService
 from .search import ElasticsearchIndex
-from .tasks import index_comments, process_attachment
+from .tasks import index_comments, process_attachment, push_reply
 
 
 @cache
@@ -21,6 +21,7 @@ def comment_service() -> CommentService:
         process_attachment=process_attachment.delay,
         notifier=notifier(),
         index_comments=index_comments.delay,
+        push_reply=push_reply.delay,
     )
 
 
