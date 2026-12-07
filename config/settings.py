@@ -141,6 +141,9 @@ STATIC_ROOT = BASE_DIR / ENV.static.root
 MEDIA_URL = ENV.media.url
 MEDIA_ROOT = BASE_DIR / ENV.media.root
 
+# The unique push address (700 characters) fits: InnoDB indexes up to 3072 bytes, the check remembers older limits
+SILENCED_SYSTEM_CHECKS = ['mysql.W003']
+
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 CORS_ALLOWED_ORIGINS = ENV.cors.allowed_origins
@@ -158,6 +161,7 @@ REST_FRAMEWORK = {
         'captcha': '30/min',
         'comment_create': '10/min',
         'comment_preview': '60/min',
+        'push': '60/min',
         'auth_register': '5/min',
         'auth_login': '10/min',
         'auth_refresh': '30/min',

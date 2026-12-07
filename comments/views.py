@@ -1,5 +1,5 @@
-from drf_spectacular.utils import OpenApiResponse, extend_schema
-from rest_framework import status
+from drf_spectacular.utils import OpenApiResponse, extend_schema, inline_serializer
+from rest_framework import serializers, status
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
@@ -7,8 +7,11 @@ from rest_framework.views import APIView
 from common.guest import client_ip, client_user_agent
 
 from .container import comment_service
+from .models import PushSubscription
+from .push import public_key
 from .serializers import (
     CommentCreateSerializer, CommentPreviewResultSerializer, CommentPreviewSerializer, CommentSerializer,
+    PushEndpointSerializer, PushSubscriptionSerializer,
 )
 from .services import Author, CommentError, InvalidMarkup
 
@@ -75,3 +78,36 @@ class CommentCreateView(APIView):
             return error_response(error)
 
         return Response(CommentSerializer(comment).data, status=status.HTTP_201_CREATED)
+
+
+class PushView(APIView):
+    """Notifications of replies on this device (Web Push)."""
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'push'
+
+    @extend_schema(responses=inline_serializer('PushKey', {
+        'public_key': serializers.CharField(help_text='applicationServerKey for pushManager.subscribe()'),
+    }))
+    def get(self, request):
+        return Response({'public_key': public_key()})
+
+    @extend_schema(request=PushSubscriptionSerializer, responses={204: None})
+    def post(self, request):
+        """Subscribe; again after signing in or out: the device then belongs to the new person."""
+        serializer = PushSubscriptionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        user = request.user if getattr(request.user, 'is_authenticated', False) else None
+        PushSubscription.objects.update_or_create(endpoint=data['endpoint'], defaults={
+            **data['keys'], 'user': user, 'guest_key': None if user else request.guest_key,
+        })
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @extend_schema(request=PushEndpointSerializer, responses={204: None})
+    def delete(self, request):
+        serializer = PushEndpointSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        # The address is a secret of the browser: knowing it is the permission
+        PushSubscription.objects.filter(endpoint=serializer.validated_data['endpoint']).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)

@@ -112,6 +112,7 @@ docker compose up --build
 | `/graphql` | GraphQL (чтение комментариев, голоса, закладки, модерация, поиск; в браузере — GraphiQL) |
 | `/api/...` | REST: CAPTCHA, публикация комментариев, предпросмотр, health; Swagger на `/api/docs/` |
 | `/api/auth/...` | JWT: `register/`, `login/` (по имени или e-mail), `refresh/`, `logout/`. Access-токен (15 мин) передаётся в `Authorization: Bearer`, для WebSocket — в `?token=`; refresh-токен (7 дней, меняется при каждом обновлении) хранится в httpOnly-cookie |
+| `/api/push/` | Web Push: ключ сервера, подписка и отписка устройства. Об ответе на комментарий уведомление приходит, даже если браузер на телефоне свёрнут |
 | `/ws/comments/` | WebSocket: события `comment.created`, `comment.updated`, `comment.score`, `attachment.updated` приходят на все открытые страницы; `online` — сколько людей сейчас на сайте |
 | `/media/...`, `/admin/`, `/static/...` | Django |
 | всё остальное | SPA (nginx из dzen-test-front) |

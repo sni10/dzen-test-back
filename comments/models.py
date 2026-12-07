@@ -142,3 +142,19 @@ class Bookmark(models.Model):
 
     def __str__(self):
         return f'user #{self.user_id} -> comment #{self.comment_id}'
+
+
+class PushSubscription(models.Model):
+    """A browser that wants notifications of replies (Web Push). It belongs to the account or the guest using it."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.CASCADE, related_name='push_subscriptions',
+    )
+    guest_key = models.UUIDField(null=True, blank=True, db_index=True)
+    endpoint = models.CharField(max_length=700, unique=True)  # 700 * 4 bytes: the most an InnoDB index takes is 3072
+    p256dh = models.CharField(max_length=100)
+    auth = models.CharField(max_length=50)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f'device #{self.pk} of {f"user #{self.user_id}" if self.user_id else "a guest"}'
